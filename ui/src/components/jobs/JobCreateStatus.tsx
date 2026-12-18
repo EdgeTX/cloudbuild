@@ -4,7 +4,7 @@ import {
   ExclamationCircleOutlined,
 } from "@ant-design/icons";
 import { isSuccessful, JobCreationStatus } from "@hooks/useCreateJobs";
-import { List, Space, Typography } from "antd";
+import { Space, theme, Typography } from "antd";
 import JobFlags from "./JobFlags";
 
 const { Text } = Typography;
@@ -16,17 +16,23 @@ function StatusContainer(
     icon: React.ReactNode;
   },
 ) {
+  const { token } = theme.useToken();
+
   return (
-    <List.Item.Meta
-      title={
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          {icon}
-          <Text strong>{title}</Text>
-        </div>
-      }
-      description={children}
-    >
-    </List.Item.Meta>
+    <div>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 8,
+          marginBottom: token.marginXXS,
+        }}
+      >
+        {icon}
+        <Text strong>{title}</Text>
+      </div>
+      <div style={{ color: token.colorTextDescription }}>{children}</div>
+    </div>
   );
 }
 
