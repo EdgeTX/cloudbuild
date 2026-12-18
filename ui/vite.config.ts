@@ -9,10 +9,10 @@ export default defineConfig({
   plugins: [react()],
   resolve: {
     alias: {
-      "@": path.resolve(__dirname, "./src"),
-      "@hooks": path.resolve(__dirname, "./src/hooks"),
-      "@pages": path.resolve(__dirname, "./src/pages"),
-      "@comps": path.resolve(__dirname, "./src/components"),
+      "@": path.resolve(import.meta.dirname, "./src"),
+      "@hooks": path.resolve(import.meta.dirname, "./src/hooks"),
+      "@pages": path.resolve(import.meta.dirname, "./src/pages"),
+      "@comps": path.resolve(import.meta.dirname, "./src/components"),
     },
   },
   build: {
