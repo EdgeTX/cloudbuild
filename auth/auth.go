@@ -97,7 +97,7 @@ func (at *AuthTokenDB) Authenticate(accessKey, secretKey string) error {
 
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		// let's use some fake hashed key ("00000000")
-		token = AuthToken{
+		token = AuthToken{ //nolint:gosec // dummy hash so unknown keys take as long to reject
 			AccessKey: accessKey,
 			SecretKey: "$2a$10$9z5e/ds1HHk1CZLRb59ok.pihaR47T/IK4gYb/2q08X20mpKaR1Oe",
 		}

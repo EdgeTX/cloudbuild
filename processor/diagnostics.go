@@ -147,7 +147,7 @@ func CollectDiagnostics(ctx context.Context) *Diagnostics {
 		dst  *int
 		args []string
 	}{
-		{"images", &d.PodmanImages, []string{"images", "--quiet", "--no-trunc"}},
+		{"images", &d.PodmanImages, []string{"images", "--quiet", "--no-trunc"}}, //nolint:goconst // CLI flags
 		{"dangling images", &d.PodmanDanglingImages, []string{
 			"images", "--quiet", "--no-trunc", "--filter", "dangling=true",
 		}},

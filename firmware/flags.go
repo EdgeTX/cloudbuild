@@ -31,7 +31,7 @@ func NewFlag(key string, value string) BuildFlag {
 }
 
 func CmakeFlags(flags []BuildFlag) string {
-	data := make([]string, 0)
+	data := make([]string, 0, len(flags))
 	for _, flag := range flags {
 		data = append(data, flag.Format())
 	}

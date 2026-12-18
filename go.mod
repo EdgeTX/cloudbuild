@@ -1,6 +1,6 @@
 module github.com/edgetx/cloudbuild
 
-go 1.24.1
+go 1.27.0
 
 require (
 	github.com/Masterminds/semver/v3 v3.4.0

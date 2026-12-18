@@ -30,7 +30,7 @@ func BuildJobDtoFromModel(model *BuildJobModel, prefixURL *url.URL) (*BuildJobDt
 	artifacts := make([]ArtifactDto, 0)
 	for i := range model.Artifacts {
 		art := &model.Artifacts[i]
-		downloadURL := prefixURL.JoinPath(art.Filename).String()
+		downloadURL := prefixURL.JoinPath(art.Filename).String() //nolint:gosec // filenames are generated server-side
 		artifacts = append(artifacts, ArtifactDtoFromModel(art, downloadURL))
 	}
 	auditLogs := make([]AuditLogDto, 0)
