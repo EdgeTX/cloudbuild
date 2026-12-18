@@ -18,7 +18,7 @@ function Jobs() {
     <Layout>
       <Row justify={"space-between"}>
         <Segmented
-          size="middle"
+          size="medium"
           options={Object.keys(JOB_STATUS_OPTIONS)}
           onChange={(value) => setStatus(JOB_STATUS_OPTIONS[value])}
         />

@@ -1,5 +1,5 @@
 import { JobCreationStatus } from "@hooks/useCreateJobs";
-import { Empty, List, Row, Spin } from "antd";
+import { Empty, Row, Spin, theme } from "antd";
 import JobCreateStatus from "./JobCreateStatus";
 
 interface Props {
@@ -8,6 +8,8 @@ interface Props {
 }
 
 function JobCreateOutput({ jobsStatus, isLoading }: Props) {
+  const { token } = theme.useToken();
+
   if (jobsStatus.length === 0) {
     return (
       <Row style={{ height: "100%" }} align={"middle"} justify={"center"}>
@@ -17,15 +19,24 @@ function JobCreateOutput({ jobsStatus, isLoading }: Props) {
     );
   }
 
+  const divider =
+    `${token.lineWidth}px ${token.lineType} ${token.colorSplit}`;
+
   return (
-    <List
-      dataSource={jobsStatus}
-      renderItem={(jobStatus) => (
-        <List.Item>
+    <div>
+      {jobsStatus.map((jobStatus, index) => (
+        <div
+          // Results have no stable id and the list is replaced as a whole.
+          key={index}
+          style={{
+            padding: `${token.paddingSM}px 0`,
+            borderBottom: index < jobsStatus.length - 1 ? divider : undefined,
+          }}
+        >
           <JobCreateStatus {...{ jobStatus }} />
-        </List.Item>
-      )}
-    />
+        </div>
+      ))}
+    </div>
   );
 }
 

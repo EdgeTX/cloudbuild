@@ -52,7 +52,7 @@ function DiskUsage({ diag }: { diag: WorkerDiagnostics }) {
       <Descriptions
         size="small"
         column={1}
-        style={{ marginTop: 8 }}
+        style={{ marginTop: 8, marginBottom: 8 }}
         items={[
           {
             key: "podman",

@@ -322,6 +322,7 @@ function JobCreateForm({ messageApi, onFinish }: Props) {
           <Upload.Dragger
             name="file"
             maxCount={1}
+            accept=".json,application/json"
             fileList={toUploadFiles(fileList)}
             onRemove={onFileRemove}
             beforeUpload={onFileBeforeUpload}
