@@ -1,0 +1,58 @@
+version: 2
+
+# Version updates run monthly. Security updates arrive whenever an advisory
+# is published, regardless of schedule. Both are grouped into one PR per
+# ecosystem, so a single go.mod / package-lock.json change replaces a pile of
+# conflicting PRs.
+
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      go-security:
+        applies-to: security-updates
+        patterns: ["*"]
+      go-dependencies:
+        applies-to: version-updates
+        patterns: ["*"]
+
+  - package-ecosystem: npm
+    directory: /ui
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      npm-security:
+        applies-to: security-updates
+        patterns: ["*"]
+      npm-minor-patch:
+        applies-to: version-updates
+        update-types: [minor, patch]
+        patterns: ["*"]
+    # Major npm updates still open one PR each, since they usually need work.
+    ignore:
+      # Storybook must be upgraded as a set (CLI + @storybook/* addons) with
+      # config migration; bumping the CLI alone breaks it (see #141, #164).
+      - dependency-name: storybook
+        update-types: [version-update:semver-major]
+      - dependency-name: "@storybook/*"
+        update-types: [version-update:semver-major]
+      - dependency-name: eslint-plugin-storybook
+        update-types: [version-update:semver-major]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: ci
+    groups:
+      github-actions:
+        patterns: ["*"]
