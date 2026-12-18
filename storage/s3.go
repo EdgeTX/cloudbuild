@@ -32,33 +32,51 @@ func NewS3ArtifactStorage(bucket string, s3 PutObjectToS3) *S3ArtifactStorage {
 	}
 }
 
+// defaultS3Region is used when no region is configured (e.g. AWS_REGION is
+// unset). S3-compatible providers generally accept it, and the SDK refuses to
+// resolve an endpoint without a region.
+const defaultS3Region = "us-east-1"
+
 func NewS3ArtifactStorageFromConfig(
 	ctx context.Context, c *config.CloudbuildOpts,
 ) *S3ArtifactStorage {
-	resolver := aws.EndpointResolverWithOptionsFunc(
-		func(service, region string, options ...interface{}) (aws.Endpoint, error) {
-			return aws.Endpoint{
-				URL:               c.StorageS3URL,
-				SigningRegion:     region,
-				HostnameImmutable: c.StorageS3HostImmutable,
-			}, nil
-		})
+	s3Client, err := NewS3ClientFromConfig(ctx, c)
+	if err != nil {
+		log.Fatalf("failed to load s3 config: %s", err)
+	}
+	return NewS3ArtifactStorage(c.StorageS3Bucket, s3Client)
+}
 
+// NewS3ClientFromConfig builds an S3 client for an S3-compatible endpoint.
+func NewS3ClientFromConfig(ctx context.Context, c *config.CloudbuildOpts) (*s3.Client, error) {
 	cfg, err := awsCfg.LoadDefaultConfig(
 		ctx,
-		awsCfg.WithEndpointResolverWithOptions(resolver),
 		awsCfg.WithCredentialsProvider(
 			credentials.NewStaticCredentialsProvider(
 				c.StorageS3AccessKey, c.StorageS3SecretKey, "",
 			),
 		),
+		// Since s3 v1.73 the SDK adds CRC32 checksums to uploads by default,
+		// which many S3-compatible providers reject. Only send them when the
+		// operation requires it, as before.
+		awsCfg.WithRequestChecksumCalculation(aws.RequestChecksumCalculationWhenRequired),
+		awsCfg.WithResponseChecksumValidation(aws.ResponseChecksumValidationWhenRequired),
 	)
 	if err != nil {
-		log.Fatalf("failed to load s3 config: %s", err)
+		return nil, err
 	}
-	s3Client := s3.NewFromConfig(cfg)
+	if cfg.Region == "" {
+		cfg.Region = defaultS3Region
+	}
 
-	return NewS3ArtifactStorage(c.StorageS3Bucket, s3Client)
+	return s3.NewFromConfig(cfg, func(o *s3.Options) {
+		if c.StorageS3URL != "" {
+			o.BaseEndpoint = aws.String(c.StorageS3URL)
+		}
+		// An immutable hostname means the bucket must not be prepended to
+		// the host, i.e. path-style requests.
+		o.UsePathStyle = c.StorageS3HostImmutable
+	}), nil
 }
 
 func (storage *S3ArtifactStorage) Upload(ctx context.Context, data []byte, fileName string) error {
