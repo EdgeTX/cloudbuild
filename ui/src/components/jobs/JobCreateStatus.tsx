@@ -52,7 +52,7 @@ function JobCreateStatus({ jobStatus }: Props) {
   const flags = jobStatus.params?.flags;
 
   const paramsRender = (
-    <Space size={"middle"}>
+    <Space size={"medium"}>
       <DescItem label="Release">
         <Text>{release ?? "unspecified"}</Text>
       </DescItem>

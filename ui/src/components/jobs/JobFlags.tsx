@@ -7,7 +7,7 @@ interface Props {
 
 function JobFlags({ flags }: Props) {
   return (
-    <Space size={0}>
+    <Space size={8}>
       {flags.map((flag) => (
         <div key={flag.name}>
           <Tag color="purple">{flag.value}</Tag>

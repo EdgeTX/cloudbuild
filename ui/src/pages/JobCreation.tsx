@@ -44,7 +44,7 @@ function JobCreation() {
             <JobCreateForm {...{ messageApi, onFinish }} />
           </Col>
           <Col>
-            <Divider type="vertical" style={{ height: "100%" }} />
+            <Divider orientation="vertical" style={{ height: "100%" }} />
           </Col>
           <Col flex={"1"} style={{ overflowY: "auto", height: "100%" }}>
             <JobCreateOutput {...{ jobsStatus, isLoading }} />

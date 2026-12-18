@@ -102,13 +102,13 @@ function JobsTable({ style, status }: Props) {
       {contextHolder}
       <div style={style}>
         <Table
-          size={"middle"}
+          size={"medium"}
           loading={isLoading}
           dataSource={data?.rows}
           columns={columns}
           rowKey={"id"}
           onChange={handleChange}
-          pagination={{ ...paginationOption, size: "default" }}
+          pagination={{ ...paginationOption, size: "medium" }}
         />
         <Modal
           open={jobModalOpened}

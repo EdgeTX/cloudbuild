@@ -3,9 +3,8 @@ import { Job } from "@hooks/useJobsData";
 import DateAgo from "@comps/DateAgo";
 import JobFlags from "@comps/jobs/JobFlags";
 import JobDuration from "@comps/jobs/JobDuration";
-import Link from "antd/es/typography/Link";
 
-const { Title, Text } = Typography;
+const { Title, Text, Link } = Typography;
 
 interface DescriptionGroupProps {
   children: React.ReactNode;
@@ -15,7 +14,7 @@ interface DescriptionGroupProps {
 
 function DescriptionGroup({ children, title, style }: DescriptionGroupProps) {
   return (
-    <Space direction="vertical" size={5} style={style}>
+    <Space orientation="vertical" size={5} style={style}>
       <Title level={5}>{title}</Title>
       <Descriptions size={"small"} bordered column={1}>
         {children}
@@ -32,7 +31,7 @@ function JobDetail({ job }: Props) {
   const artifact = job.artifacts?.at(0);
 
   return (
-    <Space direction="vertical">
+    <Space orientation="vertical">
       <DescriptionGroup title="Job">
         <Descriptions.Item label="Id">
           <Text copyable children={job.id} />
