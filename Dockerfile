@@ -1,4 +1,4 @@
-FROM golang:1.24.1-bullseye AS builder
+FROM golang:1.27-trixie AS builder
 
 RUN mkdir /build
 ADD . /build/

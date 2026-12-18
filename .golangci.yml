@@ -1,56 +1,75 @@
-run:
-  timeout: 5m
-
-linters-settings:
-  gocritic:
-    disabled-checks:
-      - exitAfterDefer
-
+version: "2"
 output:
   formats:
-  - format: colored-line-number
-  print-issued-lines: true
-  print-linter-name: true
-
+    text:
+      path: stdout
+      print-linter-name: true
+      print-issued-lines: true
 linters:
-  disable-all: true
+  default: none
   enable:
     - asciicheck
     - bodyclose
-    - dupl
+    - copyloopvar
     - cyclop
     - dogsled
+    - dupl
     - durationcheck
-    - copyloopvar
-    - exhaustive
-    - errname
+    - err113
     - errcheck
+    - errname
     - errorlint
+    - exhaustive
+    - forcetypeassert
+    - gocognit
     - goconst
     - gocritic
     - gocyclo
     - godot
-    - err113
     - godox
-    - nolintlint
-    - misspell
-    - forcetypeassert
-    - gocognit
-    - goimports
+    - goprintffuncname
     - gosec
-    - gosimple
     - govet
     - ineffassign
     - lll
     - misspell
     - nakedret
+    - nolintlint
     - prealloc
     - staticcheck
-    - stylecheck
-    - typecheck
+    - thelper
     - unconvert
     - unparam
     - unused
-    - goprintffuncname
     - whitespace
-    - thelper
+  settings:
+    govet:
+      disable:
+        - inline
+    gocritic:
+      disabled-checks:
+        - exitAfterDefer
+  exclusions:
+    generated: lax
+    rules:
+      - path: _test\.go
+        linters:
+          - goconst
+    presets:
+      - comments
+      - common-false-positives
+      - legacy
+      - std-error-handling
+    paths:
+      - third_party$
+      - builtin$
+      - examples$
+formatters:
+  enable:
+    - goimports
+  exclusions:
+    generated: lax
+    paths:
+      - third_party$
+      - builtin$
+      - examples$
