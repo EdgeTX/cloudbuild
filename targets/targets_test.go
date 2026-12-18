@@ -394,13 +394,13 @@ func TestShippedTargetsLanguageReleases(t *testing.T) {
 	defs := loadShippedTargets(t)
 	color := colorTarget(t, defs)
 
-	// language -> first EdgeTX release that has it
+	// language -> first EdgeTX release that has it ("-0" includes its RCs)
 	firstRelease := map[string]string{
-		"HE": "2.9.0",
-		"RU": "2.10.0",
-		"UA": "2.10.0",
-		"KO": "2.11.0",
-		"AR": "3.0.0",
+		"HE": "2.9.0-0",
+		"RU": "2.10.0-0",
+		"UA": "2.10.0-0",
+		"KO": "2.11.0-0",
+		"AR": "3.0.0-0",
 	}
 	for lang, first := range firstRelease {
 		minVersion := semver.MustParse(first)
