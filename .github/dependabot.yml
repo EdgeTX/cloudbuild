@@ -32,20 +32,21 @@ updates:
       npm-security:
         applies-to: security-updates
         patterns: ["*"]
+      # Storybook's CLI and packages release in lockstep and must move
+      # together, majors included; bumping the CLI alone breaks it (see
+      # #141, #164). Listed before npm-minor-patch: first matching group wins.
+      storybook:
+        applies-to: version-updates
+        patterns:
+          - storybook
+          - "@storybook/*"
+          - eslint-plugin-storybook
       npm-minor-patch:
         applies-to: version-updates
         update-types: [minor, patch]
         patterns: ["*"]
-    # Major npm updates still open one PR each, since they usually need work.
-    ignore:
-      # Storybook must be upgraded as a set (CLI + @storybook/* addons) with
-      # config migration; bumping the CLI alone breaks it (see #141, #164).
-      - dependency-name: storybook
-        update-types: [version-update:semver-major]
-      - dependency-name: "@storybook/*"
-        update-types: [version-update:semver-major]
-      - dependency-name: eslint-plugin-storybook
-        update-types: [version-update:semver-major]
+    # Other major npm updates still open one PR each, since they usually
+    # need work.
 
   - package-ecosystem: github-actions
     directory: /
