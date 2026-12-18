@@ -1,5 +1,5 @@
 import JobCreateStatus from "@comps/jobs/JobCreateStatus";
-import type { Meta, StoryObj } from "@storybook/react";
+import type { Meta, StoryObj } from "@storybook/react-vite";
 
 const meta: Meta = {
   title: "jobs/JobCreateStatus",
