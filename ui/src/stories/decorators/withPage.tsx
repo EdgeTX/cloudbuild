@@ -1,5 +1,5 @@
 import Layout from "@comps/Layout";
-import { Decorator } from "@storybook/react";
+import type { Decorator } from "@storybook/react-vite";
 
 const withPage: Decorator = (Story) => (
   <Layout>
