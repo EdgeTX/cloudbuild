@@ -46,8 +46,8 @@ function useTargets() {
             },
           },
         );
-      } catch (_err) {
-        throw new Error("Oops! Could not fetch targets");
+      } catch (err) {
+        throw new Error("Oops! Could not fetch targets", { cause: err });
       }
 
       if (!response.ok) {
