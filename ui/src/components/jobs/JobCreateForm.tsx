@@ -227,7 +227,7 @@ function JobCreateForm({ messageApi, onFinish }: Props) {
         const jsonContent = JSON.parse(await file.text());
         setJobsFileContent(jsonContent);
         setFileList([file]);
-      } catch (error) {
+      } catch {
         messageApi.error("Could not parse JSON file!");
       }
     } else {

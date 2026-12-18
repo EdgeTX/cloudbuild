@@ -117,8 +117,8 @@ function useJobsData(
             "Content-Type": "application/json",
           },
         });
-      } catch (_err) {
-        throw new Error("Oops! Could not fetch jobs");
+      } catch (err) {
+        throw new Error("Oops! Could not fetch jobs", { cause: err });
       }
 
       if (!response.ok) {

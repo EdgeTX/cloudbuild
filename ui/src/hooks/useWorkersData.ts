@@ -47,8 +47,8 @@ function useWorkersData() {
             },
           },
         );
-      } catch (_err) {
-        throw new Error("Oops! Could not fetch workers");
+      } catch (err) {
+        throw new Error("Oops! Could not fetch workers", { cause: err });
       }
 
       if (!response.ok) {

@@ -30,8 +30,8 @@ function useJobLogs(id: string) {
       let response: Response;
       try {
         response = await fetchLogs(id, token);
-      } catch (_err) {
-        throw new Error("Oops! Could not fetch logs");
+      } catch (err) {
+        throw new Error("Oops! Could not fetch logs", { cause: err });
       }
       if (!response.ok) {
         throw new Error("Oops! An error occurred while retrieving logs");
