@@ -1,0 +1,59 @@
+version: 2
+
+# Version updates run monthly. Security updates arrive whenever an advisory
+# is published, regardless of schedule. Both are grouped into one PR per
+# ecosystem, so a single go.mod / package-lock.json change replaces a pile of
+# conflicting PRs.
+
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      go-security:
+        applies-to: security-updates
+        patterns: ["*"]
+      go-dependencies:
+        applies-to: version-updates
+        patterns: ["*"]
+
+  - package-ecosystem: npm
+    directory: /ui
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      npm-security:
+        applies-to: security-updates
+        patterns: ["*"]
+      # Storybook's CLI and packages release in lockstep and must move
+      # together, majors included; bumping the CLI alone breaks it (see
+      # #141, #164). Listed before npm-minor-patch: first matching group wins.
+      storybook:
+        applies-to: version-updates
+        patterns:
+          - storybook
+          - "@storybook/*"
+          - eslint-plugin-storybook
+      npm-minor-patch:
+        applies-to: version-updates
+        update-types: [minor, patch]
+        patterns: ["*"]
+    # Other major npm updates still open one PR each, since they usually
+    # need work.
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: ci
+    groups:
+      github-actions:
+        patterns: ["*"]
