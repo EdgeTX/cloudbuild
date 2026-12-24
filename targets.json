@@ -3,6 +3,10 @@
     "nightly": {
       "sem_ver": "v3.1.0"
     },
+    "v3.0.0-rc2": {
+      "build_container": "ghcr.io/edgetx/edgetx-builder:latest",
+      "sem_ver": "v3.0.0"
+    },
     "v3.0.0-rc1": {
       "build_container": "ghcr.io/edgetx/edgetx-builder:latest",
       "sem_ver": "v3.0.0"
