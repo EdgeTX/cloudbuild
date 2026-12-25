@@ -145,6 +145,35 @@ docker exec -it cloudbuild-api-1 ./ebuild auth remove [Access Key]
 token [Access Key] removed
 ```
 
+## Using SQLite instead of Postgres
+
+As only the API uses the database, a file is enough for it:
+
+```env
+EBUILD_DATABASE_DSN=file:/var/lib/cloudbuild/cloudbuild.db
+# Optional: a consistent copy, written at start and then once a day
+EBUILD_DATABASE_BACKUP=/var/backups/cloudbuild/cloudbuild.db
+```
+
+The folder has to exist and be writable, because SQLite creates more files next
+to the database. All other values of `EBUILD_DATABASE_DSN` are for Postgres.
+
+Other programs on the same system can use the database at the same time, but not
+through a network share or a folder shared with a virtual machine: SQLite's
+locks don't work there. Use the backup file for these cases, and don't copy the
+database file itself while it is in use. `./ebuild db backup [file]` writes a
+backup at any time.
+
+To move from Postgres to SQLite, all workers have to use the API already (see
+below). Then:
+
+1. Stop the API, so that nothing changes meanwhile.
+2. Run `./ebuild db migrate`, and then
+   `./ebuild db copy file:/var/lib/cloudbuild/cloudbuild.db`, both still with the
+   Postgres settings. This compares every row, and leaves the new database empty
+   if anything is wrong. Postgres is only read from.
+3. Change `EBUILD_DATABASE_DSN` and start the API.
+
 ## Workers
 
 A worker gets its jobs from the API, and sends the firmware and the build log

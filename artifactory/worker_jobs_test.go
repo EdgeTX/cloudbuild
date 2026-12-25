@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/edgetx/cloudbuild/artifactory"
+	"github.com/edgetx/cloudbuild/database"
 	uuid "github.com/satori/go.uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -280,4 +281,26 @@ func TestJobsOfOldWorkersAreLeftAlone(t *testing.T) {
 	err := art.FinishBuild(context.Background(), job.ID.String(), &artifactory.BuildResult{Error: "x"})
 	require.ErrorIs(t, err, artifactory.ErrLeaseLost)
 	assert.Equal(t, artifactory.BuildInProgress, loadJob(t, job.ID.String()).Status)
+}
+
+func TestListJobsByDuration(t *testing.T) {
+	require.NoError(t, resetDB(testCfg.DatabaseDSN))
+	art := newArtifactory(testDB, nil)
+	// started later, but took longer, and across a change of the date
+	start := time.Date(2026, 12, 24, 23, 59, 30, 0, time.UTC)
+	short, long := waitingJob(t), waitingJob(t)
+	setColumns(t, short, map[string]any{
+		"build_started_at": start, "build_ended_at": start.Add(45 * time.Second)})
+	setColumns(t, long, map[string]any{
+		"build_started_at": start.Add(time.Hour), "build_ended_at": start.Add(time.Hour + 90*time.Second)})
+
+	for desc, first := range map[bool]string{true: long.ID.String(), false: short.ID.String()} {
+		page, err := art.ListJobs(&artifactory.JobQuery{
+			Pagination: database.Pagination{Sort: "duration", SortDesc: desc}})
+		require.NoError(t, err)
+		assert.EqualValues(t, 2, page.TotalRows)
+		jobs, ok := page.Rows.(*[]artifactory.BuildJobDto)
+		require.True(t, ok, "%T", page.Rows)
+		assert.Equal(t, first, (*jobs)[0].ID, "descending: %t", desc)
+	}
 }

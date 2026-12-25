@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -259,6 +260,28 @@ func TestGetBuildWhenBuildIsInError(t *testing.T) {
 	}
 }
 
+// runTests uses a new SQLite database, or the Postgres database given with
+// EBUILD_TEST_POSTGRES_DSN. All data in the latter is deleted.
+func runTests(m *testing.M) int {
+	testCfg.DatabaseDSN = os.Getenv("EBUILD_TEST_POSTGRES_DSN")
+	if testCfg.DatabaseDSN == "" {
+		dir, err := os.MkdirTemp("", "artifactory-test")
+		if err != nil {
+			fmt.Println("failed to create folder:", err)
+			return 1
+		}
+		defer os.RemoveAll(dir)
+		testCfg.DatabaseDSN = "file:" + filepath.Join(dir, "test.db")
+	}
+	db, err := setupTestDB(testCfg)
+	if err != nil {
+		fmt.Println("failed to setup test DB:", err)
+		return 1
+	}
+	testDB = db
+	return m.Run()
+}
+
 func TestMain(m *testing.M) {
 	v := viper.New()
 	v.Set("config-path", "./../test_config.yaml")
@@ -273,12 +296,5 @@ func TestMain(m *testing.M) {
 	log.Debugf("Config: %+v", v.AllSettings())
 	log.Debugf("Opts: %+v", testCfg)
 
-	if db, err := setupTestDB(testCfg); err != nil {
-		fmt.Println("failed to setup test DB:", err)
-		os.Exit(1)
-	} else {
-		testDB = db
-	}
-
-	os.Exit(m.Run())
+	os.Exit(runTests(m))
 }

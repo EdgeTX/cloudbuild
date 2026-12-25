@@ -31,7 +31,7 @@ jobs:
     runs-on: ubuntu-22.04
     env:
       EBUILD_LOG_LEVEL: "debug"
-      EBUILD_DATABASE_DSN: "host=localhost user=edgetx password=psw dbname=cloudbuild port=5432 sslmode=disable"
+      POSTGRES_DSN: "host=localhost user=edgetx password=psw dbname=cloudbuild port=5432 sslmode=disable"
 
     services:
       postgres:
@@ -65,6 +65,9 @@ jobs:
 
       - name: Test
         run: make test
+
+      - name: Test with Postgres
+        run: make test-postgres
 
   test-frontend:
     name: Test frontend

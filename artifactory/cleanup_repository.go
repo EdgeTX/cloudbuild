@@ -8,31 +8,44 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+const endedColumn = "build_ended_at"
+
 // builtBefore selects jobs last built (or requested, if never built) before
 // the given time.
-const builtBefore = "GREATEST(created_at, build_ended_at) < ?"
+func builtBefore(before time.Time) clause.Expression {
+	return clause.And(
+		clause.Lt{Column: "created_at", Value: before},
+		clause.Or(
+			clause.Eq{Column: endedColumn, Value: nil},
+			clause.Lt{Column: endedColumn, Value: before},
+		),
+	)
+}
 
 // expired selects finished jobs past their retention. Queued and running jobs
 // are never selected.
 func expired(policy *RetentionPolicy, now time.Time) func(db *gorm.DB) *gorm.DB {
 	return func(db *gorm.DB) *gorm.DB {
+		newDB := db.Session(&gorm.Session{NewDB: true})
 		// Never matches by itself, so that no limit means no job.
-		kinds := db.Session(&gorm.Session{NewDB: true}).Where("1 = 0")
+		kinds := newDB.Where("1 = 0")
+		add := func(retention time.Duration, query string, args ...any) {
+			kinds = kinds.Or(newDB.
+				Where(query, args...).
+				Where(builtBefore(now.Add(-retention))))
+		}
 		if policy.Nightly > 0 {
-			kinds = kinds.Or("commit_ref = ? AND "+builtBefore,
-				nightlyRef, now.Add(-policy.Nightly))
+			add(policy.Nightly, "commit_ref = ?", nightlyRef)
 		}
 		if policy.Prerelease > 0 {
-			kinds = kinds.Or("commit_ref LIKE 'v%-%' AND "+builtBefore,
-				now.Add(-policy.Prerelease))
+			add(policy.Prerelease, "commit_ref LIKE 'v%-%'")
 		}
 		if policy.Release > 0 {
-			kinds = kinds.Or("commit_ref LIKE 'v%' AND commit_ref NOT LIKE '%-%' AND "+builtBefore,
-				now.Add(-policy.Release))
+			add(policy.Release, "commit_ref LIKE 'v%' AND commit_ref NOT LIKE '%-%'")
 		}
 		if policy.Unsupported > 0 && len(policy.Supported) > 0 {
-			kinds = kinds.Or("commit_ref <> ? AND commit_ref NOT IN ? AND "+builtBefore,
-				nightlyRef, policy.Supported, now.Add(-policy.Unsupported))
+			add(policy.Unsupported, "commit_ref <> ? AND commit_ref NOT IN ?",
+				nightlyRef, policy.Supported)
 		}
 		db = db.
 			Where("status IN ?", []BuildStatus{BuildSuccess, BuildError}).
