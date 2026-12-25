@@ -8,11 +8,8 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/edgetx/cloudbuild/buildlogs"
 	"github.com/edgetx/cloudbuild/config"
 	"github.com/edgetx/cloudbuild/database"
-	"github.com/edgetx/cloudbuild/firmware"
-	"github.com/edgetx/cloudbuild/source"
 	"github.com/edgetx/cloudbuild/storage"
 	"github.com/prometheus/client_golang/prometheus"
 	uuid "github.com/satori/go.uuid"
@@ -30,6 +27,7 @@ type Artifactory struct {
 	SourceRepository    string
 	BuildContainerImage string
 	PrefixURL           *url.URL
+	newJobs             chan struct{}
 }
 
 func New(
@@ -45,6 +43,7 @@ func New(
 		BuildContainerImage: buildContainerImage,
 		SourceRepository:    sourceRepository,
 		PrefixURL:           prefixURL,
+		newJobs:             make(chan struct{}, 64),
 	}
 }
 
@@ -144,6 +143,7 @@ func (artifactory *Artifactory) restartFailedJob(
 	if err != nil {
 		return nil, err
 	}
+	artifactory.jobAdded()
 
 	return BuildJobDtoFromModel(job, artifactory.PrefixURL)
 }
@@ -202,97 +202,15 @@ func (artifactory *Artifactory) CreateBuildJob(
 	if err != nil {
 		return nil, err
 	}
+	artifactory.jobAdded()
 
 	return BuildJobDtoFromModel(job, artifactory.PrefixURL)
-}
-
-func (artifactory *Artifactory) Build(
-	ctx context.Context,
-	build *BuildJobModel,
-	recorder *buildlogs.Recorder,
-	sources source.Downloader,
-	builder firmware.Builder,
-) (*BuildJobModel, error) {
-	now := time.Now()
-	build.BuildAttempts += 1
-	build.BuildStartedAt = now
-	build.AuditLogs = append(build.AuditLogs, AuditLogModel{
-		From:      WaitingForBuild,
-		To:        BuildInProgress,
-		CreatedAt: now,
-	})
-	onBuildFailure := func(err error, build *BuildJobModel) (*BuildJobModel, error) {
-		build.BuildEndedAt = time.Now()
-		build.Status = BuildError
-
-		build.AuditLogs = append(build.AuditLogs, AuditLogModel{
-			From:      BuildInProgress,
-			To:        BuildError,
-			CreatedAt: time.Now(),
-			StdOut:    recorder.Logs(),
-		})
-
-		revertErr := artifactory.BuildJobsRepository.Save(build)
-		if revertErr != nil {
-			return build, fmt.Errorf(
-				"failed to process build: %w and failed to update job: %w",
-				err, revertErr)
-		}
-		return build, err
-	}
-
-	err := sources.Download(ctx, artifactory.SourceRepository, build.CommitHash)
-	if err != nil {
-		return onBuildFailure(err, build)
-	}
-
-	var flags []firmware.BuildFlag
-	err = json.Unmarshal([]byte(build.BuildFlags.String()), &flags)
-	if err != nil {
-		return onBuildFailure(err, build)
-	}
-
-	firmwareBin, err := builder.Build(ctx, build.ContainerImage, build.Target, build.CommitRef, flags)
-	if err != nil {
-		return onBuildFailure(err, build)
-	}
-
-	fileName := fmt.Sprintf("%s-%s", build.CommitHash, build.BuildFlagsHash)
-	err = artifactory.ArtifactStorage.Upload(ctx, firmwareBin, fileName)
-	if err != nil {
-		return onBuildFailure(err, build)
-	}
-
-	build.Status = BuildSuccess
-	build.Artifacts = append(build.Artifacts, ArtifactModel{
-		Slug:     "firmware",
-		Filename: fileName,
-		Size:     (int64)(len(firmwareBin)),
-	})
-	build.AuditLogs = append(build.AuditLogs, AuditLogModel{
-		From:      BuildInProgress,
-		To:        BuildSuccess,
-		CreatedAt: time.Now(),
-		StdOut:    recorder.Logs(),
-	})
-	build.BuildEndedAt = time.Now()
-
-	err = artifactory.BuildJobsRepository.Save(build)
-	if err != nil {
-		return onBuildFailure(err, build)
-	}
-
-	return build, nil
-}
-
-func (artifactory *Artifactory) ReservePendingBuild() (*BuildJobModel, error) {
-	return artifactory.BuildJobsRepository.ReservePendingBuild()
 }
 
 func (artifactory *Artifactory) RunGarbageCollector() {
 	jobsRepo := artifactory.BuildJobsRepository
 	for {
-		_ = jobsRepo.TimeoutBuilds(MaxBuildDuration)
+		_ = jobsRepo.TimeoutBuilds(MaxBuildDuration + resultGracePeriod)
 		time.Sleep(time.Second * 1)
 	}
 }

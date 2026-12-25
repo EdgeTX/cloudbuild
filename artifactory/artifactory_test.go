@@ -1,22 +1,18 @@
 package artifactory_test
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"net/url"
 	"os"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/edgetx/cloudbuild/artifactory"
-	"github.com/edgetx/cloudbuild/buildlogs"
 	"github.com/edgetx/cloudbuild/config"
 	"github.com/edgetx/cloudbuild/database"
 	"github.com/edgetx/cloudbuild/storage"
 	"github.com/edgetx/cloudbuild/targets"
-	"github.com/pkg/errors"
 	uuid "github.com/satori/go.uuid"
 	log "github.com/sirupsen/logrus"
 	"github.com/spf13/viper"
@@ -261,168 +257,6 @@ func TestGetBuildWhenBuildIsInError(t *testing.T) {
 	if dto != nil {
 		assert.Equal(t, model.ID.String(), dto.ID)
 	}
-}
-
-func TestReservePendingBuildWhenNoneAvailable(t *testing.T) {
-	resetDB(testCfg.DatabaseDSN) //nolint:errcheck
-	art := newArtifactory(testDB, nil)
-	model, err := art.ReservePendingBuild()
-	assert.Nil(t, err)
-	assert.Nil(t, model)
-}
-
-func TestBuildWhenFailingToDownload(t *testing.T) {
-	resetDB(testCfg.DatabaseDSN) //nolint:errcheck
-	art := newArtifactory(testDB, nil)
-	model1, err := createBuildModel(testDB, artifactory.WaitingForBuild, request)
-	assert.Nil(t, err)
-
-	ctx := context.Background()
-	recorder := buildlogs.NewRecorder()
-	downloader := &MockDownloader{}
-	downloader.
-		On("Download", mock.Anything, mock.Anything, mock.Anything).
-		Return(errors.New("failed to download"))
-	builder := &MockFirmwareBuilder{}
-
-	model2, err := art.Build(ctx, model1, recorder, downloader, builder)
-	assert.Error(t, err, "failed to download")
-	downloader.AssertNumberOfCalls(t, "Download", 1)
-	assert.Equal(t, model1.ID.String(), model2.ID.String())
-	assert.Equal(t, artifactory.BuildError, model2.Status)
-	assert.Equal(t, int64(1), model2.BuildAttempts)
-}
-
-func TestBuildWhenFailingToBuild(t *testing.T) {
-	resetDB(testCfg.DatabaseDSN) //nolint:errcheck
-	art := newArtifactory(testDB, nil)
-	model1, err := createBuildModel(testDB, artifactory.WaitingForBuild, request)
-	assert.Nil(t, err)
-
-	ctx := context.Background()
-	recorder := buildlogs.NewRecorder()
-	downloader := &MockDownloader{}
-	downloader.
-		On("Download", mock.Anything, mock.Anything, mock.Anything).
-		Return(nil)
-	builder := &MockFirmwareBuilder{}
-	builder.
-		On("Build", mock.Anything, mock.Anything, mock.Anything).
-		Return(nil, errors.New("failed to build"))
-	model2, err := art.Build(ctx, model1, recorder, downloader, builder)
-	assert.Error(t, err, "failed to build")
-	downloader.AssertNumberOfCalls(t, "Download", 1)
-	builder.AssertNumberOfCalls(t, "Build", 1)
-	assert.Equal(t, model1.ID.String(), model2.ID.String())
-	assert.Equal(t, artifactory.BuildError, model2.Status)
-	assert.Equal(t, int64(1), model2.BuildAttempts)
-}
-
-func TestBuildWhenFailingToUpload(t *testing.T) {
-	uploader := &MockStorage{}
-	uploader.
-		On("Upload", mock.Anything, mock.Anything, mock.Anything).
-		Return(errors.New("failed to upload"))
-
-	resetDB(testCfg.DatabaseDSN) //nolint:errcheck
-	art := newArtifactory(testDB, uploader)
-	model1, err := createBuildModel(testDB, artifactory.WaitingForBuild, request)
-	assert.Nil(t, err)
-
-	ctx := context.Background()
-	recorder := buildlogs.NewRecorder()
-	downloader := &MockDownloader{}
-	downloader.
-		On("Download", mock.Anything, mock.Anything, mock.Anything).
-		Return(nil)
-	builder := &MockFirmwareBuilder{}
-	builder.
-		On("Build", mock.Anything, mock.Anything, mock.Anything).
-		Return([]byte("test"), nil)
-	model2, err := art.Build(ctx, model1, recorder, downloader, builder)
-	assert.Error(t, err, "failed to upload")
-
-	assert.Equal(t, model1.ID.String(), model2.ID.String())
-	assert.Equal(t, artifactory.BuildError, model2.Status)
-	assert.Equal(t, int64(1), model2.BuildAttempts)
-}
-
-func TestSuccessfulBuildJobFlow(t *testing.T) {
-	resetDB(testCfg.DatabaseDSN) //nolint:errcheck
-	art := newArtifactory(testDB, nil)
-	model1, err := createBuildModel(testDB, artifactory.WaitingForBuild, request)
-	assert.Nil(t, err)
-
-	ctx := context.Background()
-	recorder := buildlogs.NewRecorder()
-	downloader := &MockDownloader{}
-	downloader.
-		On("Download", mock.Anything, mock.Anything, mock.Anything).
-		Return(nil)
-	builder := &MockFirmwareBuilder{}
-	builder.
-		On("Build", mock.Anything, mock.Anything, mock.Anything).
-		Return([]byte("edgetx"), nil)
-	model2, err := art.Build(ctx, model1, recorder, downloader, builder)
-	assert.Nil(t, err)
-
-	assert.Equal(t, model1.ID.String(), model2.ID.String())
-	assert.Equal(t, artifactory.BuildSuccess, model2.Status)
-	assert.Equal(t, int64(1), model2.BuildAttempts)
-	assert.Equal(t,
-		fmt.Sprintf("%s-%s", model2.CommitHash, model2.BuildFlagsHash),
-		model2.Artifacts[0].Filename,
-	)
-}
-
-func TestJobGoesToErrorAfterTooManyFailures(t *testing.T) {
-	resetDB(testCfg.DatabaseDSN) //nolint:errcheck
-	art := newArtifactory(testDB, nil)
-	model1, err := createBuildModel(testDB, artifactory.WaitingForBuild, request)
-	assert.Nil(t, err)
-
-	model1.BuildAttempts = 10
-
-	repository := artifactory.NewBuildJobsDBRepository(testDB)
-	err = repository.Save(model1)
-	assert.Nil(t, err)
-
-	ctx := context.Background()
-	recorder := buildlogs.NewRecorder()
-	downloader := &MockDownloader{}
-	downloader.
-		On("Download", mock.Anything, mock.Anything, mock.Anything).
-		Return(errors.New("download error"))
-	builder := &MockFirmwareBuilder{}
-
-	model2, err := art.Build(ctx, model1, recorder, downloader, builder)
-	assert.Error(t, err, "download error")
-
-	assert.Equal(t, model1.ID.String(), model2.ID.String())
-	assert.Equal(t, artifactory.BuildError, model2.Status)
-	assert.Equal(t, int64(11), model2.BuildAttempts)
-}
-
-func TestBackoffDurationForFailedBuild(t *testing.T) {
-	resetDB(testCfg.DatabaseDSN) //nolint:errcheck
-	art := newArtifactory(testDB, nil)
-	model1, err := createBuildModel(testDB, artifactory.WaitingForBuild, request)
-	assert.Nil(t, err)
-
-	model1.BuildAttempts = 1
-	model1.BuildEndedAt = time.Now()
-
-	repository := artifactory.NewBuildJobsDBRepository(testDB)
-	err = repository.Save(model1)
-	assert.Nil(t, err)
-
-	model2, err := art.ReservePendingBuild()
-	assert.Nil(t, model2)
-	assert.Nil(t, err)
-
-	model3, err := repository.FindByID(model1.ID)
-	assert.Nil(t, err)
-	assert.Equal(t, model1.BuildAttempts, model3.BuildAttempts)
 }
 
 func TestMain(m *testing.M) {

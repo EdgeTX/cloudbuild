@@ -79,6 +79,8 @@ type CloudbuildOpts struct {
 	HTTPBindAddress string   `mapstructure:"listen-ip"`
 	HTTPBindPort    uint16   `mapstructure:"port"`
 	TrustedPlatform string   `mapstructure:"platform"`
+	AdminHost       string   `mapstructure:"admin-host"`
+	WorkerHost      string   `mapstructure:"worker-host"`
 
 	// Database options:
 	DatabaseDSN  string `mapstructure:"database-dsn"`
@@ -95,6 +97,10 @@ type CloudbuildOpts struct {
 	BuildCPUs        uint16 `mapstructure:"build-cpus"`
 	BuildMemory      uint32 `mapstructure:"build-memory"`
 	BuildDisk        uint32 `mapstructure:"build-disk"`
+
+	// Worker options:
+	APIURL      string `mapstructure:"api-url"`
+	WorkerToken string `mapstructure:"worker-token"`
 
 	// Storage options:
 	DownloadURL            string `mapstructure:"download-url"`
@@ -129,6 +135,7 @@ func NewOpts(v *viper.Viper) *CloudbuildOpts {
 		BuildIsolation:         "container",
 		BuildMemory:            4096,
 		BuildDisk:              6144,
+		APIURL:                 "http://localhost:3000",
 		DownloadURL:            "http://localhost:3000",
 		StorageType:            "FILE_SYSTEM_STORAGE",
 		StoragePath:            "/tmp",
@@ -227,12 +234,30 @@ func (o *CloudbuildOpts) BindBuildOpts(c *cobra.Command) {
 	)
 }
 
+func (o *CloudbuildOpts) BindWorkerOpts(c *cobra.Command) {
+	c.Flags().StringVar(
+		&o.APIURL, "api-url", o.APIURL, "Address of the API server",
+	)
+	c.Flags().StringVar(
+		&o.WorkerToken, "worker-token", o.WorkerToken,
+		"Token of this worker: [AccessKey]-[SecretKey]",
+	)
+}
+
 func (o *CloudbuildOpts) BindAPIOpts(c *cobra.Command) {
 	c.Flags().Uint16VarP(
 		&o.HTTPBindPort, "port", "p", o.HTTPBindPort, "HTTP listen port",
 	)
 	c.Flags().StringVarP(
 		&o.HTTPBindAddress, "listen-ip", "l", o.HTTPBindAddress, "HTTP listen IP",
+	)
+	c.Flags().StringVar(
+		&o.AdminHost, "admin-host", o.AdminHost,
+		"Host name under which admin functions are available (default: all)",
+	)
+	c.Flags().StringVar(
+		&o.WorkerHost, "worker-host", o.WorkerHost,
+		"Host name under which workers reach the API (default: all)",
 	)
 	c.Flags().StringVar(
 		&o.TargetsDef, "targets", o.TargetsDef, "Targets definition",

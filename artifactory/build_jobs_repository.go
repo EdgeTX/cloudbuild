@@ -1,7 +1,6 @@
 package artifactory
 
 import (
-	"database/sql"
 	"strings"
 	"time"
 
@@ -15,6 +14,9 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+// retryBackoff is how long a failed job waits before it is built again.
+const retryBackoff = time.Minute
+
 type BuildJobsRepository interface {
 	Get(request *BuildRequest) (*BuildJobModel, error)
 	List(query *JobQuery) (*database.Pagination, error)
@@ -23,7 +25,9 @@ type BuildJobsRepository interface {
 	GetLogs(ID uuid.UUID) (*[]AuditLogModel, error)
 	Create(model BuildJobModel) (*BuildJobModel, error)
 	Save(model *BuildJobModel) error
-	ReservePendingBuild() (*BuildJobModel, error)
+	ReservePendingBuild(worker string) (*BuildJobModel, error)
+	ReleaseBuilds(worker string) error
+	FinishBuild(id uuid.UUID, leaseID, buildLog string, artifact *ArtifactModel) error
 	TimeoutBuilds(timeout time.Duration) error
 	UpdateMetrics(queued, building, failed prometheus.Gauge)
 	ListExpired(policy *RetentionPolicy, now time.Time) ([]BuildJobModel, error)
@@ -166,56 +170,110 @@ func (repository *BuildJobsDBRepository) Create(model BuildJobModel) (*BuildJobM
 	return &model, nil
 }
 
-func (repository *BuildJobsDBRepository) TimeoutBuilds(timeout time.Duration) error {
-	return repository.db.Exec(
-		`
-			UPDATE build_jobs
-			SET status = @newStatus
-			WHERE status = @currentStatus AND build_started_at < @buildStartedAt
-		`,
-		sql.Named("currentStatus", BuildInProgress),
-		sql.Named("newStatus", BuildError),
-		sql.Named("buildStartedAt", time.Now().Add(-1*timeout)),
-	).Error
+// attemptEnded is what changes in a job when an attempt to build it ends. The
+// lease is removed, so that a late result is refused.
+func attemptEnded(status BuildStatus) map[string]any {
+	return map[string]any{"status": status, "lease_id": "", "build_ended_at": time.Now()}
 }
 
-func (repository *BuildJobsDBRepository) ReservePendingBuild() (*BuildJobModel, error) {
-	var jobs []BuildJobModel
-	backoffDuration := time.Minute
-	err := repository.db.Raw(
-		`
-			UPDATE build_jobs
-			SET status = @newStatus, build_started_at = @buildStartedAt
-			WHERE id = (
-				SELECT id FROM build_jobs
-				WHERE status = @currentStatus AND build_ended_at < @minBuildEndedAt
-				LIMIT 1
-				FOR UPDATE SKIP LOCKED
-			)
-			RETURNING id
-		`,
-		sql.Named("newStatus", BuildInProgress),
-		sql.Named("buildStartedAt", time.Now()),
-		sql.Named("currentStatus", WaitingForBuild),
-		sql.Named("minBuildEndedAt", time.Now().Add(backoffDuration*-1)),
-	).Scan(&jobs).Error
+// TimeoutBuilds gives up on jobs whose worker hasn't reported a result in time.
+func (repository *BuildJobsDBRepository) TimeoutBuilds(timeout time.Duration) error {
+	return repository.db.Model(&BuildJobModel{}).
+		Where("status = ? AND build_started_at < ?", BuildInProgress, time.Now().Add(-timeout)).
+		Updates(attemptEnded(BuildError)).Error
+}
+
+// ReservePendingBuild assigns the job that has been waiting longest to the
+// worker. It returns nil if there is none.
+func (repository *BuildJobsDBRepository) ReservePendingBuild(worker string) (*BuildJobModel, error) {
+	var buildJob *BuildJobModel
+	err := repository.db.Transaction(func(tx *gorm.DB) error {
+		var jobs []BuildJobModel
+		now := time.Now()
+		err := tx.
+			Where("status = ? AND build_ended_at < ?", WaitingForBuild, now.Add(-retryBackoff)).
+			// set when the job was created or restarted
+			Order("updated_at").
+			Limit(1).
+			Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
+			Find(&jobs).Error
+		if err != nil || len(jobs) == 0 {
+			return err
+		}
+		job := &jobs[0]
+		job.Status = BuildInProgress
+		job.Worker = worker
+		job.LeaseID = uuid.NewV4().String()
+		job.BuildAttempts++
+		job.BuildStartedAt = now
+		err = tx.Model(job).
+			Select("Status", "Worker", "LeaseID", "BuildAttempts", "BuildStartedAt").
+			Updates(job).Error
+		if err != nil {
+			return err
+		}
+		buildJob = job
+		return tx.Omit(clause.Associations).Create(&AuditLogModel{
+			BuildJobID: job.ID.String(),
+			From:       WaitingForBuild,
+			To:         BuildInProgress,
+		}).Error
+	})
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to reserve job for build")
 	}
+	return buildJob, nil
+}
 
-	if len(jobs) == 0 {
-		return nil, nil
+// ReleaseBuilds puts unfinished jobs of a worker back into the queue. Jobs
+// without attempts left have failed.
+func (repository *BuildJobsDBRepository) ReleaseBuilds(worker string) error {
+	return repository.db.Transaction(func(tx *gorm.DB) error {
+		// Workers that access the database themselves don't set a lease.
+		held := tx.
+			Where("worker = ? AND status = ? AND lease_id <> ''", worker, BuildInProgress).
+			Session(&gorm.Session{})
+		err := held.Model(&BuildJobModel{}).
+			Where("build_attempts >= ?", MaxBuildAttempts).
+			Updates(attemptEnded(BuildError)).Error
+		if err != nil {
+			return err
+		}
+		return held.Model(&BuildJobModel{}).
+			Updates(map[string]any{"status": WaitingForBuild, "lease_id": ""}).Error
+	})
+}
+
+// FinishBuild ends an attempt, successfully if there is an artifact.
+func (repository *BuildJobsDBRepository) FinishBuild(
+	id uuid.UUID, leaseID, buildLog string, artifact *ArtifactModel,
+) error {
+	status := BuildError
+	if artifact != nil {
+		status = BuildSuccess
 	}
-
-	var buildJob BuildJobModel
-	err = repository.db.Where(&BuildJobModel{
-		ID: jobs[0].ID,
-	}).Preload("Artifacts").First(&buildJob).Error
-	if err != nil {
-		return nil, errors.Wrap(err, "failed to find reserved job")
-	}
-
-	return &buildJob, nil
+	return repository.db.Transaction(func(tx *gorm.DB) error {
+		res := tx.Model(&BuildJobModel{}).
+			Where("id = ? AND lease_id = ? AND status = ?", id, leaseID, BuildInProgress).
+			Updates(attemptEnded(status))
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return ErrLeaseLost
+		}
+		if artifact != nil {
+			if err := tx.Omit(clause.Associations).Create(artifact).Error; err != nil {
+				return err
+			}
+		}
+		return tx.Omit(clause.Associations).Create(&AuditLogModel{
+			BuildJobID: id.String(),
+			From:       BuildInProgress,
+			To:         status,
+			StdOut:     buildLog,
+		}).Error
+	})
 }
 
 func (repository *BuildJobsDBRepository) Save(model *BuildJobModel) error {

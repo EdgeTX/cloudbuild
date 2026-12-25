@@ -1,0 +1,283 @@
+package artifactory_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/edgetx/cloudbuild/artifactory"
+	uuid "github.com/satori/go.uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+)
+
+var errUpload = errors.New("failed to upload")
+
+// claimNow doesn't wait for new jobs for long.
+func claimNow(t *testing.T, art *artifactory.Artifactory, worker string) *artifactory.BuildTask {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	task, err := art.ClaimBuild(ctx, worker)
+	require.NoError(t, err)
+	return task
+}
+
+func waitingJob(t *testing.T) *artifactory.BuildJobModel {
+	t.Helper()
+	job, err := createBuildModel(testDB, artifactory.WaitingForBuild, request)
+	require.NoError(t, err)
+	return job
+}
+
+func loadJob(t *testing.T, id string) *artifactory.BuildJobModel {
+	t.Helper()
+	var job artifactory.BuildJobModel
+	require.NoError(t, testDB.
+		Preload("Artifacts").Preload("AuditLogs").First(&job, "id = ?", id).Error)
+	return &job
+}
+
+func setColumns(t *testing.T, job *artifactory.BuildJobModel, columns map[string]any) {
+	t.Helper()
+	require.NoError(t, testDB.Model(&artifactory.BuildJobModel{}).
+		Where("id = ?", job.ID).UpdateColumns(columns).Error)
+}
+
+func TestClaimWithoutJobs(t *testing.T) {
+	require.NoError(t, resetDB(testCfg.DatabaseDSN))
+	assert.Nil(t, claimNow(t, newArtifactory(testDB, nil), "w0"))
+}
+
+func TestClaimOldestFirst(t *testing.T) {
+	require.NoError(t, resetDB(testCfg.DatabaseDSN))
+	art := newArtifactory(testDB, nil)
+	newer, older := waitingJob(t), waitingJob(t)
+	setColumns(t, older, map[string]any{"updated_at": time.Now().Add(-time.Hour)})
+
+	first := claimNow(t, art, "w0")
+	require.NotNil(t, first)
+	assert.Equal(t, older.ID.String(), first.JobID)
+	second := claimNow(t, art, "w1")
+	require.NotNil(t, second)
+	assert.Equal(t, newer.ID.String(), second.JobID)
+	assert.Nil(t, claimNow(t, art, "w2"))
+
+	assert.Equal(t, commitHash, first.CommitHash)
+	assert.Equal(t, commitRef, first.Release)
+	assert.Equal(t, target, first.Target)
+	assert.Len(t, first.BuildFlags, len(flags))
+	job := loadJob(t, first.JobID)
+	assert.Equal(t, artifactory.BuildInProgress, job.Status)
+	assert.Equal(t, int64(1), job.BuildAttempts)
+	assert.Equal(t, "w0", job.Worker)
+}
+
+func TestClaimGivesEachJobOnce(t *testing.T) {
+	require.NoError(t, resetDB(testCfg.DatabaseDSN))
+	art := newArtifactory(testDB, nil)
+	const jobs = 10
+	for range jobs {
+		waitingJob(t)
+	}
+	var (
+		wg   sync.WaitGroup
+		mu   sync.Mutex
+		seen = map[string]int{}
+	)
+	for i := range 2 * jobs {
+		wg.Go(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			task, err := art.ClaimBuild(ctx, fmt.Sprintf("w%d", i))
+			assert.NoError(t, err)
+			if task != nil {
+				mu.Lock()
+				seen[task.JobID]++
+				mu.Unlock()
+			}
+		})
+	}
+	wg.Wait()
+	assert.Len(t, seen, jobs)
+	for id, n := range seen {
+		assert.Equal(t, 1, n, id)
+	}
+}
+
+func TestClaimIsWokenUpByNewJob(t *testing.T) {
+	require.NoError(t, resetDB(testCfg.DatabaseDSN))
+	art := newArtifactory(testDB, nil)
+	claimed := make(chan *artifactory.BuildTask, 1)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		task, err := art.ClaimBuild(ctx, "w0")
+		assert.NoError(t, err)
+		claimed <- task
+	}()
+	time.Sleep(300 * time.Millisecond)
+	job, err := art.CreateBuildJob("127.0.0.1", request)
+	require.NoError(t, err)
+	select {
+	case task := <-claimed:
+		require.NotNil(t, task)
+		assert.Equal(t, job.ID, task.JobID)
+	case <-time.After(2 * time.Second): // sooner than the next regular check
+		t.Fatal("the waiting worker didn't get the new job")
+	}
+}
+
+func TestClaimRespectsBackoff(t *testing.T) {
+	require.NoError(t, resetDB(testCfg.DatabaseDSN))
+	art := newArtifactory(testDB, nil)
+	job := waitingJob(t)
+	setColumns(t, job, map[string]any{"build_attempts": 1, "build_ended_at": time.Now()})
+	assert.Nil(t, claimNow(t, art, "w0"))
+	assert.Equal(t, int64(1), loadJob(t, job.ID.String()).BuildAttempts)
+}
+
+func TestFinishBuildStoresFirmware(t *testing.T) {
+	require.NoError(t, resetDB(testCfg.DatabaseDSN))
+	store := &MockStorage{}
+	store.On("Upload", mock.Anything, mock.Anything, mock.Anything).Return(nil)
+	art := newArtifactory(testDB, store)
+	waitingJob(t)
+	task := claimNow(t, art, "w0")
+	require.NotNil(t, task)
+
+	result := &artifactory.BuildResult{
+		LeaseID: task.LeaseID, Firmware: []byte("edgetx"), Log: "all\x00 good",
+	}
+	require.NoError(t, art.FinishBuild(context.Background(), task.JobID, result))
+
+	job := loadJob(t, task.JobID)
+	fileName := fmt.Sprintf("%s-%s", job.CommitHash, job.BuildFlagsHash)
+	store.AssertCalled(t, "Upload", mock.Anything, []byte("edgetx"), fileName)
+	assert.Equal(t, artifactory.BuildSuccess, job.Status)
+	require.Len(t, job.Artifacts, 1)
+	assert.Equal(t, fileName, job.Artifacts[0].Filename)
+	assert.Equal(t, int64(6), job.Artifacts[0].Size)
+	assert.False(t, job.BuildEndedAt.Before(job.BuildStartedAt))
+	require.Len(t, job.AuditLogs, 2)
+	assert.Contains(t, job.AuditLogs[0].StdOut+job.AuditLogs[1].StdOut, "all good")
+
+	// a second result for the same attempt is refused
+	err := art.FinishBuild(context.Background(), task.JobID, result)
+	require.ErrorIs(t, err, artifactory.ErrLeaseLost)
+	assert.Len(t, loadJob(t, task.JobID).Artifacts, 1)
+}
+
+func TestFinishBuildWithError(t *testing.T) {
+	require.NoError(t, resetDB(testCfg.DatabaseDSN))
+	store := &MockStorage{}
+	art := newArtifactory(testDB, store)
+	waitingJob(t)
+	task := claimNow(t, art, "w0")
+	require.NotNil(t, task)
+
+	err := art.FinishBuild(context.Background(), task.JobID, &artifactory.BuildResult{LeaseID: task.LeaseID})
+	require.ErrorIs(t, err, artifactory.ErrEmptyResult)
+	require.NoError(t, art.FinishBuild(context.Background(), task.JobID, &artifactory.BuildResult{
+		LeaseID: task.LeaseID, Error: "no space left", Log: "compiling",
+	}))
+	store.AssertNotCalled(t, "Upload", mock.Anything, mock.Anything, mock.Anything)
+
+	job := loadJob(t, task.JobID)
+	assert.Equal(t, artifactory.BuildError, job.Status)
+	assert.Empty(t, job.Artifacts)
+	require.Len(t, job.AuditLogs, 2)
+	logs := job.AuditLogs[0].StdOut + job.AuditLogs[1].StdOut
+	assert.Contains(t, logs, "compiling")
+	assert.Contains(t, logs, "no space left")
+}
+
+func TestFinishBuildWhenUploadFails(t *testing.T) {
+	require.NoError(t, resetDB(testCfg.DatabaseDSN))
+	store := &MockStorage{}
+	store.On("Upload", mock.Anything, mock.Anything, mock.Anything).Return(errUpload)
+	art := newArtifactory(testDB, store)
+	waitingJob(t)
+	task := claimNow(t, art, "w0")
+	require.NotNil(t, task)
+
+	err := art.FinishBuild(context.Background(), task.JobID, &artifactory.BuildResult{
+		LeaseID: task.LeaseID, Firmware: []byte("edgetx"),
+	})
+	require.ErrorIs(t, err, errUpload)
+	job := loadJob(t, task.JobID)
+	assert.Equal(t, artifactory.BuildError, job.Status)
+	assert.Empty(t, job.Artifacts)
+}
+
+func TestFinishBuildUnknownJob(t *testing.T) {
+	require.NoError(t, resetDB(testCfg.DatabaseDSN))
+	art := newArtifactory(testDB, nil)
+	result := &artifactory.BuildResult{LeaseID: "x", Error: "x"}
+	for _, id := range []string{"no-uuid", uuid.NewV4().String()} {
+		err := art.FinishBuild(context.Background(), id, result)
+		require.ErrorIs(t, err, artifactory.ErrBuildNotFound, id)
+	}
+}
+
+func TestResultAfterTimeoutIsRefused(t *testing.T) {
+	require.NoError(t, resetDB(testCfg.DatabaseDSN))
+	store := &MockStorage{}
+	art := newArtifactory(testDB, store)
+	model := waitingJob(t)
+	task := claimNow(t, art, "w0")
+	require.NotNil(t, task)
+	repo := artifactory.NewBuildJobsDBRepository(testDB)
+	require.NoError(t, repo.TimeoutBuilds(time.Hour))
+	assert.Equal(t, artifactory.BuildInProgress, loadJob(t, task.JobID).Status)
+	setColumns(t, model, map[string]any{"build_started_at": time.Now().Add(-2 * time.Hour)})
+	require.NoError(t, repo.TimeoutBuilds(time.Hour))
+	assert.Equal(t, artifactory.BuildError, loadJob(t, task.JobID).Status)
+
+	// even if another worker is on it by now
+	setColumns(t, model, map[string]any{"status": artifactory.WaitingForBuild, "build_ended_at": time.Time{}})
+	require.NotNil(t, claimNow(t, art, "w1"))
+	err := art.FinishBuild(context.Background(), task.JobID, &artifactory.BuildResult{
+		LeaseID: task.LeaseID, Firmware: []byte("late"),
+	})
+	require.ErrorIs(t, err, artifactory.ErrLeaseLost)
+	store.AssertNotCalled(t, "Upload", mock.Anything, mock.Anything, mock.Anything)
+	assert.Equal(t, artifactory.BuildInProgress, loadJob(t, task.JobID).Status)
+}
+
+func TestRestartedWorkerGivesJobBack(t *testing.T) {
+	require.NoError(t, resetDB(testCfg.DatabaseDSN))
+	art := newArtifactory(testDB, nil)
+	waitingJob(t)
+	leases := map[string]bool{}
+	for range artifactory.MaxBuildAttempts {
+		task := claimNow(t, art, "w0")
+		require.NotNil(t, task)
+		leases[task.LeaseID] = true
+		assert.Nil(t, claimNow(t, art, "w1"), "job of another worker")
+	}
+	assert.Len(t, leases, artifactory.MaxBuildAttempts)
+	// a job that kills its worker each time isn't tried forever
+	assert.Nil(t, claimNow(t, art, "w0"))
+	var job artifactory.BuildJobModel
+	require.NoError(t, testDB.First(&job).Error)
+	assert.Equal(t, artifactory.BuildError, job.Status)
+}
+
+func TestJobsOfOldWorkersAreLeftAlone(t *testing.T) {
+	require.NoError(t, resetDB(testCfg.DatabaseDSN))
+	art := newArtifactory(testDB, nil)
+	job := waitingJob(t)
+	// what workers with direct database access do
+	require.NoError(t, testDB.Exec(
+		"UPDATE build_jobs SET status = ?, build_started_at = ?, lease_id = NULL, worker = NULL",
+		artifactory.BuildInProgress, time.Now()).Error)
+	assert.Nil(t, claimNow(t, art, ""))
+	err := art.FinishBuild(context.Background(), job.ID.String(), &artifactory.BuildResult{Error: "x"})
+	require.ErrorIs(t, err, artifactory.ErrLeaseLost)
+	assert.Equal(t, artifactory.BuildInProgress, loadJob(t, job.ID.String()).Status)
+}

@@ -25,15 +25,34 @@ var (
 	ErrAuthenticationFailed = errors.New("authentication failed")
 	ErrTokenExpired         = errors.New("token expired")
 	ErrBadRandomData        = errors.New("not enough random data")
+	ErrWrongRole            = errors.New("token is not valid for this purpose")
+)
+
+// Role limits what a token can be used for.
+type Role string
+
+const (
+	RoleAdmin  Role = "admin"
+	RoleWorker Role = "worker"
 )
 
 type AuthToken struct {
-	AccessKey  string `gorm:"primary_key"`
-	SecretKey  string
+	AccessKey string `gorm:"primary_key"`
+	SecretKey string
+	// Role is empty for admin tokens created before roles were introduced.
+	Role       Role
 	User       string `gorm:"index:user_idx"`
 	ValidUntil *time.Time
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
+}
+
+// HasRole tells whether the token can be used for the given role.
+func (token *AuthToken) HasRole(role Role) bool {
+	if token.Role == "" {
+		return role == RoleAdmin
+	}
+	return token.Role == role
 }
 
 func (AuthToken) TableName() string {
@@ -62,11 +81,12 @@ func NewAuthTokenDBFromConfig(c *config.CloudbuildOpts) (*AuthTokenDB, error) {
 	return NewAuthTokenDB(db), nil
 }
 
-func (at *AuthTokenDB) CreateToken(user string, validity *time.Duration) (*AuthToken, error) {
+func (at *AuthTokenDB) CreateToken(user string, role Role, validity *time.Duration) (*AuthToken, error) {
 	token, err := GenerateAuthToken(user)
 	if err != nil {
 		return nil, err
 	}
+	token.Role = role
 
 	if validity != nil {
 		expires := time.Now().Add(*validity)
@@ -91,7 +111,8 @@ func (at *AuthTokenDB) CreateToken(user string, validity *time.Duration) (*AuthT
 	return token, nil
 }
 
-func (at *AuthTokenDB) Authenticate(accessKey, secretKey string) error {
+// Authenticate checks the credentials and that the token has the given role.
+func (at *AuthTokenDB) Authenticate(accessKey, secretKey string, role Role) (*AuthToken, error) {
 	var token AuthToken
 	err := at.db.Take(&token, "access_key = ?", accessKey).Error
 
@@ -102,7 +123,7 @@ func (at *AuthTokenDB) Authenticate(accessKey, secretKey string) error {
 			SecretKey: "$2a$10$9z5e/ds1HHk1CZLRb59ok.pihaR47T/IK4gYb/2q08X20mpKaR1Oe",
 		}
 	} else if err != nil {
-		return err
+		return nil, err
 	}
 
 	secretKeyByte := []byte(secretKey)
@@ -111,18 +132,21 @@ func (at *AuthTokenDB) Authenticate(accessKey, secretKey string) error {
 	err = bcrypt.CompareHashAndPassword(hashedKeyBytes, secretKeyByte)
 
 	if errors.Is(err, bcrypt.ErrMismatchedHashAndPassword) {
-		return ErrAuthenticationFailed
+		return nil, ErrAuthenticationFailed
 	}
 
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	if token.ValidUntil != nil && !token.ValidUntil.After(time.Now()) {
 		// token expired
-		return ErrTokenExpired
+		return nil, ErrTokenExpired
 	}
-	return nil
+	if !token.HasRole(role) {
+		return nil, ErrWrongRole
+	}
+	return &token, nil
 }
 
 func (at *AuthTokenDB) ListTokens() (*[]AuthToken, error) {

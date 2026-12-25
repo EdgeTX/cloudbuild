@@ -2,8 +2,6 @@ package processor
 
 import (
 	"database/sql"
-	"errors"
-	"os"
 	"time"
 
 	"github.com/edgetx/cloudbuild/config"
@@ -58,32 +56,20 @@ func newDB(c *config.CloudbuildOpts) *gorm.DB {
 	return db
 }
 
-func Heartbeat(c *config.CloudbuildOpts) {
-	var workerModel WorkerModel
-	hostname, err := os.Hostname()
-	if err != nil {
-		panic(err)
+// Heartbeat records that a worker is alive. The diagnostics are optional.
+func (w *WorkerDB) Heartbeat(name string, diagnostics []byte) error {
+	var workers []WorkerModel
+	if err := w.db.Where("hostname = ?", name).Limit(1).Find(&workers).Error; err != nil {
+		return err
 	}
-
-	db := newDB(c)
-	err = db.Where(&WorkerModel{
-		Hostname: hostname,
-	}).First(&workerModel).Error
-
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		workerModel.Hostname = hostname
-		if err := db.Create(&workerModel).Error; err != nil {
-			panic(err)
-		}
+	worker := WorkerModel{Hostname: name}
+	if len(workers) > 0 {
+		worker = workers[0]
 	}
-
-	for {
-		if diag := LatestDiagnostics(); diag != nil {
-			workerModel.Diagnostics = diag
-		}
-		db.Save(&workerModel)
-		time.Sleep(HeartbeatInterval)
+	if len(diagnostics) > 0 {
+		worker.Diagnostics = diagnostics
 	}
+	return w.db.Save(&worker).Error
 }
 
 func GarbageCollector(c *config.CloudbuildOpts) {

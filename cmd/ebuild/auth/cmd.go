@@ -29,12 +29,17 @@ func NewAuthCommand(ctx context.Context, o *config.CloudbuildOpts) *cobra.Comman
 	o.BindCliOpts(cmd)
 	o.BindDBOpts(cmd)
 
-	cmd.AddCommand(&cobra.Command{
+	var worker bool
+	createCmd := &cobra.Command{
 		Use:   "create",
 		Short: "Create authentication token",
 		Args:  cobra.MatchAll(cobra.ExactArgs(1), cobra.OnlyValidArgs),
 		Run: func(cmd *cobra.Command, args []string) {
-			token, err := newTokenStore(o).CreateToken(args[0], nil)
+			role := auth.RoleAdmin
+			if worker {
+				role = auth.RoleWorker
+			}
+			token, err := newTokenStore(o).CreateToken(args[0], role, nil)
 			if err != nil {
 				fmt.Println("failed to create new token:", err)
 				os.Exit(1)
@@ -42,14 +47,21 @@ func NewAuthCommand(ctx context.Context, o *config.CloudbuildOpts) *cobra.Comman
 			fmt.Println("AccessKey:", token.AccessKey)
 			fmt.Println("SecretKey:", token.SecretKey)
 		},
-	})
+	}
+	createCmd.Flags().BoolVar(&worker, "worker", false,
+		"Create a token for a worker, which can't be used for the dashboard")
+	cmd.AddCommand(createCmd)
 
 	cmd.AddCommand(&cobra.Command{
 		Use:   "authenticate",
 		Short: "Authenticate provided token",
 		Args:  cobra.MatchAll(cobra.ExactArgs(2), cobra.OnlyValidArgs),
 		Run: func(cmd *cobra.Command, args []string) {
-			err := newTokenStore(o).Authenticate(args[0], args[1])
+			_, err := newTokenStore(o).Authenticate(args[0], args[1], auth.RoleAdmin)
+			if errors.Is(err, auth.ErrWrongRole) {
+				fmt.Println("authentication successful (worker token)")
+				return
+			}
 			if err != nil {
 				if errors.Is(err, auth.ErrAuthenticationFailed) {
 					fmt.Println("authentication failed")
