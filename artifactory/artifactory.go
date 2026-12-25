@@ -80,12 +80,23 @@ func (artifactory *Artifactory) ListJobs(query *JobQuery) (*database.Pagination,
 	return res, err
 }
 
-func (artifactory *Artifactory) DeleteJob(id string) error {
+func (artifactory *Artifactory) DeleteJob(ctx context.Context, id string) error {
 	uid, err := uuid.FromString(id)
 	if err != nil {
 		return err
 	}
-	return artifactory.BuildJobsRepository.Delete(uid)
+	job, err := artifactory.BuildJobsRepository.FindByID(uid)
+	if err != nil {
+		return err
+	}
+	if err := artifactory.BuildJobsRepository.Delete(uid); err != nil {
+		return err
+	}
+	if job == nil {
+		return nil
+	}
+	_, _, err = artifactory.deleteJobFiles(ctx, job)
+	return err
 }
 
 func (artifactory *Artifactory) GetBuild(request *BuildRequest) (*BuildJobDto, error) {

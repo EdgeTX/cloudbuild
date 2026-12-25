@@ -352,6 +352,15 @@ func (def *TargetsDef) IsRefSupported(ref string) bool {
 	return ok
 }
 
+// SupportedRefs returns the names of all releases that can be requested.
+func (def *TargetsDef) SupportedRefs() []string {
+	refs := make([]string, 0, len(def.Releases))
+	for ref := range def.Releases {
+		refs = append(refs, ref.String())
+	}
+	return refs
+}
+
 func (def *TargetsDef) IsTargetSupported(name, ref string) bool {
 	v, err := NewVersionRef(ref)
 	if err != nil {

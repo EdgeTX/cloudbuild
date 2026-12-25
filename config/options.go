@@ -102,6 +102,14 @@ type CloudbuildOpts struct {
 	StorageS3AccessKey     string `mapstructure:"s3-access-key"`
 	StorageS3SecretKey     string `mapstructure:"s3-secret-key"`
 
+	// Cleanup options:
+	RetentionNightlyDays     uint32   `mapstructure:"retention-nightly-days"`
+	RetentionPrereleaseDays  uint32   `mapstructure:"retention-prerelease-days"`
+	RetentionReleaseDays     uint32   `mapstructure:"retention-release-days"`
+	RetentionUnsupportedDays uint32   `mapstructure:"retention-unsupported-days"`
+	RetentionKeep            []string `mapstructure:"retention-keep"`
+	CleanupLeftoverFiles     bool     `mapstructure:"cleanup-leftover-files"`
+
 	Viper *viper.Viper
 }
 
@@ -160,6 +168,33 @@ func (o *CloudbuildOpts) BindStorageOpts(c *cobra.Command) {
 	c.PersistentFlags().StringVar(
 		&o.StorageS3SecretKey, "s3-secret-key", o.StorageS3SecretKey,
 		"Storage secret key",
+	)
+}
+
+func (o *CloudbuildOpts) BindCleanupOpts(c *cobra.Command) {
+	c.Flags().Uint32Var(
+		&o.RetentionNightlyDays, "retention-nightly-days", o.RetentionNightlyDays,
+		"Delete nightly builds after this many days (0: never)",
+	)
+	c.Flags().Uint32Var(
+		&o.RetentionPrereleaseDays, "retention-prerelease-days", o.RetentionPrereleaseDays,
+		"Delete release candidate builds after this many days (0: never)",
+	)
+	c.Flags().Uint32Var(
+		&o.RetentionReleaseDays, "retention-release-days", o.RetentionReleaseDays,
+		"Delete release builds after this many days (0: never)",
+	)
+	c.Flags().Uint32Var(
+		&o.RetentionUnsupportedDays, "retention-unsupported-days", o.RetentionUnsupportedDays,
+		"Delete builds of releases missing from the targets definition after this many days (0: never)",
+	)
+	c.Flags().StringSliceVar(
+		&o.RetentionKeep, "retention-keep", o.RetentionKeep,
+		"Releases whose builds are never deleted",
+	)
+	c.Flags().BoolVar(
+		&o.CleanupLeftoverFiles, "cleanup-leftover-files", o.CleanupLeftoverFiles,
+		"Delete stored firmware files that no build refers to",
 	)
 }
 
