@@ -12,20 +12,26 @@ import (
 	log "github.com/sirupsen/logrus"
 )
 
-type PutObjectToS3 interface {
+type S3API interface {
 	PutObject(
 		ctx context.Context,
 		params *s3.PutObjectInput,
 		optFns ...func(*s3.Options),
 	) (*s3.PutObjectOutput, error)
+	DeleteObject(
+		ctx context.Context,
+		params *s3.DeleteObjectInput,
+		optFns ...func(*s3.Options),
+	) (*s3.DeleteObjectOutput, error)
+	s3.ListObjectsV2APIClient
 }
 
 type S3ArtifactStorage struct {
 	bucket string
-	s3     PutObjectToS3
+	s3     S3API
 }
 
-func NewS3ArtifactStorage(bucket string, s3 PutObjectToS3) *S3ArtifactStorage {
+func NewS3ArtifactStorage(bucket string, s3 S3API) *S3ArtifactStorage {
 	return &S3ArtifactStorage{
 		bucket: bucket,
 		s3:     s3,
@@ -89,4 +95,35 @@ func (storage *S3ArtifactStorage) Upload(ctx context.Context, data []byte, fileN
 
 	_, err := storage.s3.PutObject(ctx, input)
 	return err
+}
+
+func (storage *S3ArtifactStorage) Delete(ctx context.Context, fileName string) error {
+	_, err := storage.s3.DeleteObject(ctx, &s3.DeleteObjectInput{
+		Bucket: aws.String(storage.bucket),
+		Key:    aws.String(fileName),
+	})
+	return err
+}
+
+func (storage *S3ArtifactStorage) List(ctx context.Context, fn func(Object) error) error {
+	pages := s3.NewListObjectsV2Paginator(storage.s3, &s3.ListObjectsV2Input{
+		Bucket: aws.String(storage.bucket),
+	})
+	for pages.HasMorePages() {
+		page, err := pages.NextPage(ctx)
+		if err != nil {
+			return err
+		}
+		for i := range page.Contents {
+			err := fn(Object{
+				Name:         aws.ToString(page.Contents[i].Key),
+				Size:         aws.ToInt64(page.Contents[i].Size),
+				LastModified: aws.ToTime(page.Contents[i].LastModified),
+			})
+			if err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

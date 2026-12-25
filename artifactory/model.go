@@ -57,7 +57,7 @@ func (base *BuildJobModel) BeforeCreate(db *gorm.DB) error {
 type ArtifactModel struct {
 	ID         uuid.UUID `gorm:"type:uuid;primary_key;"`
 	Slug       string
-	BuildJobID string
+	BuildJobID string        `gorm:"index"`
 	BuildJob   BuildJobModel `gorm:"foreignKey:BuildJobID"`
 	Filename   string
 	Size       int64
@@ -75,8 +75,8 @@ func (base *ArtifactModel) BeforeCreate(db *gorm.DB) error {
 }
 
 type AuditLogModel struct {
-	ID         uuid.UUID `gorm:"type:uuid;primary_key;"`
-	BuildJobID string
+	ID         uuid.UUID     `gorm:"type:uuid;primary_key;"`
+	BuildJobID string        `gorm:"index"`
 	BuildJob   BuildJobModel `gorm:"foreignKey:BuildJobID"`
 	RequestIP  string
 	From       BuildStatus

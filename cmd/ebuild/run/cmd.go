@@ -65,6 +65,7 @@ func (s *serverRunner) runAPI(cmd *cobra.Command, args []string) {
 	}
 	go processor.GarbageCollector(s.opts)
 	go art.RunGarbageCollector()
+	go art.RunCleanup(s.ctx, artifactory.NewRetentionPolicyFromConfig(s.opts), s.opts.CleanupLeftoverFiles)
 	app := server.New(art, auth, processor.NewWorkerDB(s.opts))
 	err = app.Start(
 		fmt.Sprintf("%s:%d",
@@ -137,6 +138,7 @@ func newServerRunner(ctx context.Context, o *config.CloudbuildOpts) *serverRunne
 func NewAPICommand(s *serverRunner) *cobra.Command {
 	cmd := s.makeCmd("api", "Run the API server", s.runAPI)
 	s.opts.BindAPIOpts(cmd)
+	s.opts.BindCleanupOpts(cmd)
 	return cmd
 }
 

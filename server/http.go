@@ -112,7 +112,7 @@ func (app *Application) deleteBuildJob(c *gin.Context) {
 		BadRequestResponse(c, ErrInvalidRequest)
 		return
 	}
-	err := app.artifactory.DeleteJob(jobID)
+	err := app.artifactory.DeleteJob(c.Request.Context(), jobID)
 	if err != nil {
 		ServiceUnavailableResponse(c, err)
 		return

@@ -26,6 +26,10 @@ type BuildJobsRepository interface {
 	ReservePendingBuild() (*BuildJobModel, error)
 	TimeoutBuilds(timeout time.Duration) error
 	UpdateMetrics(queued, building, failed prometheus.Gauge)
+	ListExpired(policy *RetentionPolicy, now time.Time) ([]BuildJobModel, error)
+	DeleteExpired(policy *RetentionPolicy, now time.Time, limit int) ([]BuildJobModel, error)
+	ListArtifactFiles() (map[string]struct{}, error)
+	IsArtifactFile(fileName string) (bool, error)
 }
 
 type BuildJobsDBRepository struct {

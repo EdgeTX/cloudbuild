@@ -23,3 +23,29 @@ func (s3MockClient *S3MockClient) PutObject(
 	}
 	return out, args.Error(1)
 }
+
+func (s3MockClient *S3MockClient) DeleteObject(
+	ctx context.Context,
+	params *s3.DeleteObjectInput,
+	optFns ...func(*s3.Options),
+) (*s3.DeleteObjectOutput, error) {
+	args := s3MockClient.Called(ctx, params, optFns)
+	out, ok := args.Get(0).(*s3.DeleteObjectOutput)
+	if !ok {
+		return nil, args.Error(1)
+	}
+	return out, args.Error(1)
+}
+
+func (s3MockClient *S3MockClient) ListObjectsV2(
+	ctx context.Context,
+	params *s3.ListObjectsV2Input,
+	optFns ...func(*s3.Options),
+) (*s3.ListObjectsV2Output, error) {
+	args := s3MockClient.Called(ctx, params, optFns)
+	out, ok := args.Get(0).(*s3.ListObjectsV2Output)
+	if !ok {
+		return nil, args.Error(1)
+	}
+	return out, args.Error(1)
+}
