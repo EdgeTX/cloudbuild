@@ -218,7 +218,7 @@
   "targets": {
     "lr3pro": {
       "description": "BETAFPV LiteRadio 3 Pro",
-      "version_supported": ">= v2.8.0",
+      "version_supported": ">= v2.8.0, < v2.12.0-0",
       "tags": ["stdlcd"]
     },
     "f16": {
@@ -268,6 +268,7 @@
     },
     "x7": {
       "description": "FrSky QX7",
+      "version_supported": "< v2.12.0-0",
       "tags": ["stdlcd"]
     },
     "x7-access": {
@@ -282,10 +283,12 @@
     },
     "x9d": {
       "description": "FrSky X9D",
+      "version_supported": "< v2.12.0-0",
       "tags": ["stdlcd"]
     },
     "x9dp": {
       "description": "FrSky X9D Plus",
+      "version_supported": "< v2.12.0-0",
       "tags": ["stdlcd"]
     },
     "x9dp2019": {
@@ -298,10 +301,12 @@
     },
     "x9lite": {
       "description": "FrSky X9 Lite",
+      "version_supported": "< v2.12.0-0",
       "tags": ["stdlcd"]
     },
     "x9lites": {
       "description": "FrSky X9 Lite S",
+      "version_supported": "< v2.12.0-0",
       "tags": ["stdlcd"]
     },
     "x10": {
@@ -324,10 +329,12 @@
     },
     "xlite": {
       "description": "FrSky X-Lite",
+      "version_supported": "< v2.12.0-0",
       "tags": ["stdlcd"]
     },
     "xlites": {
       "description": "FrSky X-Lite S",
+      "version_supported": "< v2.12.0-0",
       "tags": ["stdlcd"]
     },
     "v12": {
@@ -372,6 +379,7 @@
     },
     "t12": {
       "description": "Jumper T12",
+      "version_supported": "< v2.12.0-0",
       "tags": ["stdlcd"]
     },
     "t12max": {
@@ -429,10 +437,12 @@
     },
     "tlite": {
       "description": "Jumper T-Lite",
+      "version_supported": "< v2.12.0-0",
       "tags": ["stdlcd"]
     },
     "tpro": {
       "description": "Jumper T-Pro",
+      "version_supported": "< v2.12.0-0",
       "tags": ["stdlcd"]
     },
     "tprov2": {
@@ -477,10 +487,12 @@
     },
     "t8": {
       "description": "RadioMaster T8",
+      "version_supported": "< v2.12.0-0",
       "tags": ["stdlcd"]
     },
     "tx12": {
       "description": "RadioMaster TX12",
+      "version_supported": "< v2.12.0-0",
       "tags": ["stdlcd"]
     },
     "tx12mk2": {
