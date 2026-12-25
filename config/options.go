@@ -91,6 +91,10 @@ type CloudbuildOpts struct {
 	// Build options:
 	BuildImage       string `mapstructure:"build-img"`
 	SourceRepository string `mapstructure:"src-repo"`
+	BuildIsolation   string `mapstructure:"build-isolation"`
+	BuildCPUs        uint16 `mapstructure:"build-cpus"`
+	BuildMemory      uint32 `mapstructure:"build-memory"`
+	BuildDisk        uint32 `mapstructure:"build-disk"`
 
 	// Storage options:
 	DownloadURL            string `mapstructure:"download-url"`
@@ -122,6 +126,9 @@ func NewOpts(v *viper.Viper) *CloudbuildOpts {
 		TargetsRefreshInterval: 300,
 		BuildImage:             "ghcr.io/edgetx/edgetx-builder",
 		SourceRepository:       "https://github.com/EdgeTX/edgetx.git",
+		BuildIsolation:         "container",
+		BuildMemory:            4096,
+		BuildDisk:              6144,
 		DownloadURL:            "http://localhost:3000",
 		StorageType:            "FILE_SYSTEM_STORAGE",
 		StoragePath:            "/tmp",
@@ -204,6 +211,19 @@ func (o *CloudbuildOpts) BindBuildOpts(c *cobra.Command) {
 	)
 	c.Flags().StringVar(
 		&o.SourceRepository, "src-repo", o.SourceRepository, "Source repository",
+	)
+	c.PersistentFlags().StringVar(
+		&o.BuildIsolation, "build-isolation", o.BuildIsolation,
+		"Run builds in a \"container\" or in a \"microvm\" (podman with krun)",
+	)
+	c.PersistentFlags().Uint16Var(
+		&o.BuildCPUs, "build-cpus", o.BuildCPUs, "CPUs per build (0: all)",
+	)
+	c.PersistentFlags().Uint32Var(
+		&o.BuildMemory, "build-memory", o.BuildMemory, "Memory per microVM build in MiB",
+	)
+	c.PersistentFlags().Uint32Var(
+		&o.BuildDisk, "build-disk", o.BuildDisk, "Disk size per microVM build in MiB",
 	)
 }
 
