@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"time"
 
 	"github.com/edgetx/cloudbuild/artifactory"
@@ -18,13 +17,15 @@ import (
 
 type Worker struct {
 	artifactory *artifactory.Artifactory
+	buildOpts   firmware.Options
 	running     bool
 	inProgress  bool
 }
 
-func New(artifactory *artifactory.Artifactory) *Worker {
+func New(artifactory *artifactory.Artifactory, buildOpts firmware.Options) *Worker {
 	return &Worker{
 		artifactory: artifactory,
+		buildOpts:   buildOpts,
 		running:     false,
 		inProgress:  false,
 	}
@@ -86,7 +87,7 @@ func (worker *Worker) build(
 
 	recorder := buildlogs.NewRecorder()
 	gitDownloader := source.NewGitDownloader(sourceDir, recorder)
-	firmwareBuilder := firmware.NewPodmanBuilder(sourceDir, recorder, runtime.NumCPU(), 2*1024*1024*1024)
+	firmwareBuilder := firmware.NewBuilder(sourceDir, recorder, worker.buildOpts)
 
 	return worker.artifactory.Build(
 		ctx, job, recorder, gitDownloader, firmwareBuilder,
@@ -131,7 +132,7 @@ func (worker *Worker) PullImage(ctx context.Context, buildImage string) error {
 		We do this so actual build process is faster because of the cached build image
 	*/
 	recorder := buildlogs.NewRecorder()
-	firmwareBuilder := firmware.NewPodmanBuilder("/tmp", recorder, runtime.NumCPU(), 1024*1024*1024)
+	firmwareBuilder := firmware.NewBuilder("/tmp", recorder, worker.buildOpts)
 	ctx, cancel := context.WithTimeout(ctx, artifactory.MaxBuildDuration)
 	defer cancel()
 

@@ -3,7 +3,6 @@ package firmware
 import (
 	"context"
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"time"
@@ -117,14 +116,24 @@ func (builder *PodmanBuilder) buildCmdArgs(
 		fmt.Sprintf("%s:/home/rootless/src:Z", builder.workingDir),
 	}
 
-	// Let conmon kill the container itself when the build deadline is
-	// reached, independently of the podman client being alive.
+	args = append(args, timeoutArgs(ctx)...)
+	args = append(args, builder.envArgs(target, versionTag, flags)...)
+	return append(args, buildContainer, "./tools/build-gh.sh")
+}
+
+// timeoutArgs lets conmon kill the container itself when the build deadline is
+// reached, independently of the podman client being alive.
+func timeoutArgs(ctx context.Context) []string {
 	if deadline, ok := ctx.Deadline(); ok {
 		if secs := int(time.Until(deadline).Seconds()); secs > 0 {
-			args = append(args, fmt.Sprintf("--timeout=%d", secs))
+			return []string{fmt.Sprintf("--timeout=%d", secs)}
 		}
 	}
+	return nil
+}
 
+// envArgs returns the podman arguments with the settings for the build script.
+func (builder *PodmanBuilder) envArgs(target, versionTag string, flags []BuildFlag) []string {
 	env := []string{
 		fmt.Sprintf("FLAVOR=%s", target),
 		fmt.Sprintf("EXTRA_OPTIONS=%s", CmakeFlags(flags)),
@@ -140,24 +149,11 @@ func (builder *PodmanBuilder) buildCmdArgs(
 			fmt.Sprintf("EDGETX_VERSION_TAG=%s", versionTag),
 		)
 	}
+	args := make([]string, 0, 2*len(env))
 	for _, varDef := range env {
 		args = append(args, "--env", varDef)
 	}
-
-	return append(args, buildContainer, "./tools/build-gh.sh")
-}
-
-func (builder *PodmanBuilder) matchBuildArtefacts(patterns ...string) ([]string, error) {
-	var matches []string
-
-	for _, pattern := range patterns {
-		found, err := filepath.Glob(filepath.Join(builder.workingDir, pattern))
-		if err != nil {
-			return nil, fmt.Errorf("error with pattern %s: %w", pattern, err)
-		}
-		matches = append(matches, found...)
-	}
-	return matches, nil
+	return args
 }
 
 func (builder *PodmanBuilder) Build(
@@ -184,17 +180,7 @@ func (builder *PodmanBuilder) Build(
 		return nil, fmt.Errorf("failed to build: %w", err)
 	}
 
-	firmwarePaths, err := builder.matchBuildArtefacts("*.uf2", "*.bin")
-	if err != nil || len(firmwarePaths) == 0 {
-		return nil, fmt.Errorf("cannot find build artifact: %w", err)
-	}
-
-	firmwareData, err := os.ReadFile(firmwarePaths[0])
-	if err != nil {
-		return nil, fmt.Errorf("failed to read firmware binary data: %w", err)
-	}
-
-	return firmwareData, nil
+	return readFirmware(builder.workingDir)
 }
 
 // CleanupStaleContainers removes every podman container and unused volume

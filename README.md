@@ -153,6 +153,64 @@ Just mount this file into the workers at `/etc/gitconfig`:
   insteadOf = https://github.com
 ```
 
+## Running builds in microVMs
+
+By default, the build scripts run in a container inside the worker's container.
+They are downloaded code, and the worker has access to the database and to the
+storage credentials. For better isolation, every build can run in its own
+[libkrun](https://github.com/libkrun/libkrun) microVM instead:
+
+```env
+EBUILD_BUILD_ISOLATION=microvm
+# CPUs per build, at most 16 (default: all)
+EBUILD_BUILD_CPUS=4
+# Memory and disk per build in MiB (these are the defaults)
+EBUILD_BUILD_MEMORY=4096
+EBUILD_BUILD_DISK=6144
+```
+
+The microVM only gets the source code, on a disk that is deleted afterwards. It
+has no network and no credentials, and runs under another user than the worker.
+
+In this mode the worker is not run in a container, but directly as a user:
+
+- The user must not be root, needs access to `/dev/kvm` (group `kvm`) and
+  subordinate IDs in `/etc/subuid` and `/etc/subgid`.
+- `podman`, `git` and `mkfs.ext4` have to be installed.
+- The podman runtime `krun` has to support the annotation `krun.disks`, which is
+  not part of crun yet. [build-crun-krun](https://github.com/raphaelcoeffic/build-crun-krun)
+  builds a version that does.
+- Each worker needs its own user, because it removes all containers and build
+  folders it finds when it starts.
+
+Example for a systemd service in `/etc/systemd/system/cloudbuild-worker.service`:
+
+```ini
+[Service]
+User=cloudbuild-worker
+WorkingDirectory=/opt/cloudbuild
+EnvironmentFile=/etc/cloudbuild/worker.env
+Environment=HOME=/var/lib/cloudbuild-worker
+# Keep podman's processes and files inside this service
+Delegate=yes
+PrivateTmp=yes
+RuntimeDirectory=cloudbuild-worker
+RuntimeDirectoryMode=0700
+Environment=XDG_RUNTIME_DIR=/run/cloudbuild-worker
+ExecStart=/opt/cloudbuild/ebuild run worker
+
+[Install]
+WantedBy=multi-user.target
+```
+
+This also needs `~/.config/containers/containers.conf` for that user:
+
+```toml
+[engine]
+cgroup_manager = "cgroupfs"
+events_logger = "file"
+```
+
 ## Refresh targets automatically from URL
 
 It is also possible to fetch `targets.json` from a URL instead of a local

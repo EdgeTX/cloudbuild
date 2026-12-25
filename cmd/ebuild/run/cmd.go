@@ -12,6 +12,7 @@ import (
 	"github.com/edgetx/cloudbuild/auth"
 	"github.com/edgetx/cloudbuild/config"
 	"github.com/edgetx/cloudbuild/database"
+	"github.com/edgetx/cloudbuild/firmware"
 	"github.com/edgetx/cloudbuild/processor"
 	"github.com/edgetx/cloudbuild/server"
 	"github.com/edgetx/cloudbuild/targets"
@@ -82,6 +83,16 @@ func (s *serverRunner) runAPI(cmd *cobra.Command, args []string) {
 
 func (s *serverRunner) runWorker(cmd *cobra.Command, args []string) {
 	s.initLogging()
+	buildOpts := firmware.Options{
+		Isolation: s.opts.BuildIsolation,
+		CPUs:      int(s.opts.BuildCPUs),
+		MemoryMiB: int(s.opts.BuildMemory),
+		DiskMiB:   int(s.opts.BuildDisk),
+	}
+	if err := buildOpts.Check(); err != nil {
+		fmt.Printf("cannot run builds: %s\n", err)
+		os.Exit(1)
+	}
 	art, err := artifactory.NewFromConfig(s.ctx, s.opts)
 	if err != nil {
 		fmt.Printf("failed to create artifactory: %s", err)
@@ -90,7 +101,7 @@ func (s *serverRunner) runWorker(cmd *cobra.Command, args []string) {
 
 	processor.CleanupStaleBuilds(s.ctx)
 
-	worker := processor.New(art)
+	worker := processor.New(art, buildOpts)
 	err = worker.PullImage(s.ctx, s.opts.BuildImage)
 	if err != nil {
 		fmt.Printf("failed to pre-pull edgetx build image")
