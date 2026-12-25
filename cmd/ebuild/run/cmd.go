@@ -64,6 +64,9 @@ func (s *serverRunner) runAPI(cmd *cobra.Command, args []string) {
 		fmt.Printf("failed to create authenticator: %s", err)
 		os.Exit(1)
 	}
+	if s.opts.DatabaseBackup != "" {
+		go database.RunBackups(s.ctx, s.opts.DatabaseDSN, s.opts.DatabaseBackup)
+	}
 	go processor.GarbageCollector(s.opts)
 	go art.RunGarbageCollector()
 	go art.RunCleanup(s.ctx, artifactory.NewRetentionPolicyFromConfig(s.opts), s.opts.CleanupLeftoverFiles)

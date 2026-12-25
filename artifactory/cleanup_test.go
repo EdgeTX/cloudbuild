@@ -145,7 +145,7 @@ func TestDeleteExpiredBuildsInSeveralBatches(t *testing.T) {
 func TestRetentionCountsFromLastBuild(t *testing.T) {
 	f := newCleanupFixture(t)
 	name := f.addJob("nightly", artifactory.BuildSuccess, 100*day)
-	require.NoError(t, testDB.Exec("UPDATE build_jobs SET build_ended_at = now()").Error)
+	require.NoError(t, testDB.Exec("UPDATE build_jobs SET build_ended_at = ?", time.Now()).Error)
 
 	result, err := f.DeleteExpiredBuilds(context.Background(), &testPolicy)
 	require.NoError(t, err)

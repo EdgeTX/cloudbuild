@@ -173,7 +173,7 @@ func (repository *BuildJobsDBRepository) Create(model BuildJobModel) (*BuildJobM
 // attemptEnded is what changes in a job when an attempt to build it ends. The
 // lease is removed, so that a late result is refused.
 func attemptEnded(status BuildStatus) map[string]any {
-	return map[string]any{"status": status, "lease_id": "", "build_ended_at": time.Now()}
+	return map[string]any{"status": status, "lease_id": "", endedColumn: time.Now()}
 }
 
 // TimeoutBuilds gives up on jobs whose worker hasn't reported a result in time.

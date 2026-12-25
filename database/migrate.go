@@ -1,6 +1,7 @@
 package database
 
 import (
+	"errors"
 	"fmt"
 )
 
@@ -11,26 +12,33 @@ func RegisterModels(objs ...interface{}) {
 }
 
 func Migrate(dsn string) error {
-	if db, err := New(dsn); err != nil {
+	db, err := New(dsn)
+	if err != nil {
 		return err
-	} else {
-		return db.AutoMigrate(models...)
 	}
+	return errors.Join(db.AutoMigrate(models...), Close(db))
 }
 
 func DropSchema(dsn string) error {
-	if db, err := New(dsn); err != nil {
+	db, err := New(dsn)
+	if err != nil {
 		return err
-	} else {
-		err = db.Exec("DROP SCHEMA IF EXISTS public CASCADE;").Error
-		if err != nil {
-			return fmt.Errorf("failed to drop schema: %w", err)
-		}
+	}
+	defer Close(db) //nolint:errcheck // nothing left to write
 
-		err = db.Exec("CREATE SCHEMA IF NOT EXISTS public;").Error
-		if err != nil {
-			return fmt.Errorf("failed to create db: %w", err)
+	if IsSQLite(dsn) {
+		if err := db.Migrator().DropTable(models...); err != nil {
+			return fmt.Errorf("failed to drop tables: %w", err)
 		}
 		return nil
 	}
+	err = db.Exec("DROP SCHEMA IF EXISTS public CASCADE;").Error
+	if err != nil {
+		return fmt.Errorf("failed to drop schema: %w", err)
+	}
+	err = db.Exec("CREATE SCHEMA IF NOT EXISTS public;").Error
+	if err != nil {
+		return fmt.Errorf("failed to create db: %w", err)
+	}
+	return nil
 }
