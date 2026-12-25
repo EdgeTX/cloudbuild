@@ -93,15 +93,20 @@ func (s *serverRunner) runWorker(cmd *cobra.Command, args []string) {
 		fmt.Printf("cannot run builds: %s\n", err)
 		os.Exit(1)
 	}
-	art, err := artifactory.NewFromConfig(s.ctx, s.opts)
+	hostname, err := os.Hostname()
 	if err != nil {
-		fmt.Printf("failed to create artifactory: %s", err)
+		fmt.Printf("failed to get host name: %s\n", err)
+		os.Exit(1)
+	}
+	client, err := processor.NewClient(s.opts.APIURL, s.opts.WorkerToken, hostname)
+	if err != nil {
+		fmt.Printf("failed to create API client: %s\n", err)
 		os.Exit(1)
 	}
 
 	processor.CleanupStaleBuilds(s.ctx)
 
-	worker := processor.New(art, buildOpts)
+	worker := processor.New(client, s.opts.SourceRepository, buildOpts)
 	err = worker.PullImage(s.ctx, s.opts.BuildImage)
 	if err != nil {
 		fmt.Printf("failed to pre-pull edgetx build image")
@@ -111,7 +116,7 @@ func (s *serverRunner) runWorker(cmd *cobra.Command, args []string) {
 	}
 
 	go processor.RunDiagnostics(s.ctx)
-	go processor.Heartbeat(s.opts)
+	go client.RunHeartbeat(s.ctx)
 	go worker.Run()
 
 	// Wait for interrupt signal to gracefully shutdown the server with
@@ -149,12 +154,15 @@ func newServerRunner(ctx context.Context, o *config.CloudbuildOpts) *serverRunne
 func NewAPICommand(s *serverRunner) *cobra.Command {
 	cmd := s.makeCmd("api", "Run the API server", s.runAPI)
 	s.opts.BindAPIOpts(cmd)
+	s.opts.BindDBOpts(cmd)
+	s.opts.BindStorageOpts(cmd)
 	s.opts.BindCleanupOpts(cmd)
 	return cmd
 }
 
 func NewWorkerCommand(s *serverRunner) *cobra.Command {
 	cmd := s.makeCmd("worker", "Run a cloudbuild worker", s.runWorker)
+	s.opts.BindWorkerOpts(cmd)
 	return cmd
 }
 
@@ -164,8 +172,6 @@ func NewRunCommand(ctx context.Context, o *config.CloudbuildOpts) *cobra.Command
 		Short: "Run the EdgeTX build server",
 	}
 	o.BindCliOpts(cmd)
-	o.BindDBOpts(cmd)
-	o.BindStorageOpts(cmd)
 	o.BindBuildOpts(cmd)
 
 	s := newServerRunner(ctx, o)

@@ -33,13 +33,13 @@ var (
 
 type Application struct {
 	artifactory *artifactory.Artifactory
-	auth        *auth.AuthTokenDB
+	auth        Authenticator
 	workers     *processor.WorkerDB
 	promReg     *prometheus.Registry
 }
 
 func New(art *artifactory.Artifactory,
-	auth *auth.AuthTokenDB,
+	auth Authenticator,
 	workers *processor.WorkerDB,
 ) *Application {
 	r := RegisterMetrics()
@@ -204,21 +204,49 @@ func (app *Application) getTargets(c *gin.Context) {
 	c.JSON(http.StatusOK, targets.GetTargets())
 }
 
-func (app *Application) authenticated(handler gin.HandlerFunc) gin.HandlerFunc {
-	return BearerAuth(app.auth, handler)
+// onHost hides a route from requests to other host names. This is not a
+// replacement for authentication, but lets a proxy that decides by host name
+// protect the route. An empty host allows all.
+func onHost(host string, handler gin.HandlerFunc) gin.HandlerFunc {
+	if host == "" {
+		return handler
+	}
+	return func(c *gin.Context) {
+		name := c.Request.Host
+		if h, _, err := net.SplitHostPort(name); err == nil {
+			name = h
+		}
+		if !strings.EqualFold(name, host) {
+			routeNotFound(c)
+			return
+		}
+		handler(c)
+	}
 }
 
-func (app *Application) addAPIRoutes(rg *gin.RouterGroup) {
-	// authenticated endpoints
-	rg.GET("/jobs", app.authenticated(app.listBuildJobs))
-	rg.DELETE("/job/:id", app.authenticated(app.deleteBuildJob))
-	rg.GET("/logs/:id", app.authenticated(app.getBuildJobLogs))
-	rg.GET("/workers", app.authenticated(app.listWorkers))
-	rg.PUT("/targets", app.authenticated(app.writeTargets))
+func routeNotFound(c *gin.Context) {
+	c.AbortWithStatusJSON(
+		http.StatusNotFound,
+		NewErrorResponse("route not found"),
+	)
+}
+
+func (app *Application) addAPIRoutes(rg *gin.RouterGroup, opts *config.CloudbuildOpts) {
+	admin := func(handler gin.HandlerFunc) gin.HandlerFunc {
+		return onHost(opts.AdminHost, BearerAuth(app.auth, auth.RoleAdmin, handler))
+	}
+	rg.GET("/jobs", admin(app.listBuildJobs))
+	rg.DELETE("/job/:id", admin(app.deleteBuildJob))
+	rg.GET("/logs/:id", admin(app.getBuildJobLogs))
+	rg.GET("/workers", admin(app.listWorkers))
+	rg.PUT("/targets", admin(app.writeTargets))
 	// public
 	rg.POST("/jobs", app.createBuildJob)
 	rg.POST("/status", app.buildJobStatus)
 	rg.GET("/targets", app.getTargets)
+	// workers
+	newWorkerAPI(app.artifactory, app.workers).
+		addRoutes(rg.Group("/worker"), app.auth, opts.WorkerHost)
 }
 
 func debugRoutes(method, path, _ string, _ int) {
@@ -249,16 +277,13 @@ func (app *Application) Start(listen string, opts *config.CloudbuildOpts) error 
 	api.Use(func(c *gin.Context) {
 		c.Header("Access-Control-Allow-Origin", "*")
 	})
-	app.addAPIRoutes(api)
+	app.addAPIRoutes(api, opts)
 
 	// catch-all route to serve the UI
 	router.NoRoute(func(c *gin.Context) {
 		path := c.Request.URL.Path
 		if strings.HasPrefix(path, "/api") {
-			c.AbortWithStatusJSON(
-				http.StatusNotFound,
-				NewErrorResponse("route not found"),
-			)
+			routeNotFound(c)
 		} else {
 			c.File(defaultFile)
 		}

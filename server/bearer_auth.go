@@ -36,7 +36,16 @@ func extractBearerToken(header string) (string, string, error) {
 	return splitAuthToken(bearerToken[1])
 }
 
-func BearerAuth(auth *auth.AuthTokenDB, handler gin.HandlerFunc) gin.HandlerFunc {
+// Authenticator checks the credentials of a request.
+type Authenticator interface {
+	Authenticate(accessKey, secretKey string, role auth.Role) (*auth.AuthToken, error)
+}
+
+// tokenKey is where the handler finds the token of the request.
+const tokenKey = "token"
+
+// BearerAuth only calls the handler for requests with a token of the role.
+func BearerAuth(authenticator Authenticator, role auth.Role, handler gin.HandlerFunc) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		authHdr := c.GetHeader("Authorization")
 		if authHdr == "" {
@@ -53,7 +62,14 @@ func BearerAuth(auth *auth.AuthTokenDB, handler gin.HandlerFunc) gin.HandlerFunc
 			)
 			return
 		}
-		err = auth.Authenticate(accessKey, secretKey)
+		token, err := authenticator.Authenticate(accessKey, secretKey, role)
+		if errors.Is(err, auth.ErrWrongRole) {
+			c.AbortWithStatusJSON(
+				http.StatusForbidden,
+				NewErrorResponse(err.Error()),
+			)
+			return
+		}
 		if err != nil {
 			c.AbortWithStatusJSON(
 				http.StatusBadRequest,
@@ -61,6 +77,7 @@ func BearerAuth(auth *auth.AuthTokenDB, handler gin.HandlerFunc) gin.HandlerFunc
 			)
 			return
 		}
+		c.Set(tokenKey, token)
 		handler(c)
 	}
 }

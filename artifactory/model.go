@@ -24,6 +24,8 @@ type BuildErrorType string
 const (
 	MaxBuildAttempts = 3
 	MaxBuildDuration = time.Minute * 15
+	// resultGracePeriod is what a worker gets on top to clean up and report.
+	resultGracePeriod = time.Minute * 5
 )
 
 type BuildJobModel struct {
@@ -39,6 +41,10 @@ type BuildJobModel struct {
 	BuildFlagsHash string          `gorm:"index:build_flags_hash_idx"`
 	Artifacts      []ArtifactModel `gorm:"foreignKey:BuildJobID;constraint:OnDelete:CASCADE"`
 	AuditLogs      []AuditLogModel `gorm:"foreignKey:BuildJobID;constraint:OnDelete:CASCADE"`
+	// Worker is the last one that got the job. LeaseID identifies its attempt
+	// and is only set while the job is being built.
+	Worker         string
+	LeaseID        string
 	BuildStartedAt time.Time
 	BuildEndedAt   time.Time
 	CreatedAt      time.Time
@@ -47,6 +53,11 @@ type BuildJobModel struct {
 
 func (BuildJobModel) TableName() string {
 	return "build_jobs"
+}
+
+// heldWith tells whether the job is being built under the given lease.
+func (base *BuildJobModel) heldWith(leaseID string) bool {
+	return base.Status == BuildInProgress && leaseID != "" && base.LeaseID == leaseID
 }
 
 func (base *BuildJobModel) BeforeCreate(db *gorm.DB) error {

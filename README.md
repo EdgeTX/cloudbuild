@@ -39,13 +39,13 @@ git clone https://github.com/EdgeTX/cloudbuild.git
 Then you will need to configure some things:
 
 ```shell
-# Create config from template
+# Create config from templates
 cp api.env.example api.env
+cp worker.env.example worker.env
 ```
 
 For a quick test, all you need to edit is external URL (as it will be seen by web client)
-and the directory in which the firmwares are stored (which should be shared among all 
-containers as a volume).
+and the directory in which the firmwares are stored.
 
 ```env
 EBUILD_STORAGE_PATH=/home/rootless/src/static/firmwares
@@ -82,7 +82,21 @@ And setup the database schema with:
 docker exec -it cloudbuild-api-1 ./ebuild db migrate
 ```
 
-Once the database is setup, proceed to the next step to start the workers as well.
+Workers only talk to the API, and need a token for that:
+
+```shell
+docker exec -it cloudbuild-api-1 ./ebuild auth create --worker worker
+AccessKey: [some access key]
+SecretKey: [very secret key]
+```
+
+Write it into `worker.env`:
+
+```env
+EBUILD_WORKER_TOKEN=[some access key]-[very secret key]
+```
+
+Then proceed to the next step to start the workers as well.
 
 #### After the first time
 
@@ -131,6 +145,41 @@ docker exec -it cloudbuild-api-1 ./ebuild auth remove [Access Key]
 token [Access Key] removed
 ```
 
+## Workers
+
+A worker gets its jobs from the API, and sends the firmware and the build log
+back. It needs neither access to the database nor to the firmware storage, and
+its configuration should not contain any of these credentials:
+
+```env
+EBUILD_API_URL=http://api:3000
+EBUILD_WORKER_TOKEN=[Access Key]-[Secret Key]
+```
+
+A worker token can't be used for the administrative UI, and the other way
+around. Workers are told apart by the name of their token and by their host
+name, so at least one of both has to be different for each worker.
+
+A job that is not finished 20 minutes after a worker got it is given up. If a
+worker is restarted during a build, the job goes back into the queue.
+
+### Updating from workers with database access
+
+Update the API first. It continues to work with old workers, so they can be
+changed one by one: create a token, replace the database and storage settings
+with the two settings above, then start the new version.
+
+## Limiting functions to host names
+
+If the API is available under several host names, the administrative functions
+and the ones for workers can be limited to one of them each. This way a proxy
+can require an additional login for the former, and not expose the latter:
+
+```env
+EBUILD_ADMIN_HOST=dashboard.example.org
+EBUILD_WORKER_HOST=api.internal
+```
+
 ## Using a local Git mirror
 
 To speed up builds, it is possible to use a local mirror by changing
@@ -156,8 +205,8 @@ Just mount this file into the workers at `/etc/gitconfig`:
 ## Running builds in microVMs
 
 By default, the build scripts run in a container inside the worker's container.
-They are downloaded code, and the worker has access to the database and to the
-storage credentials. For better isolation, every build can run in its own
+They are downloaded code, and shouldn't get at the worker's token or into the
+network. For better isolation, every build can run in its own
 [libkrun](https://github.com/libkrun/libkrun) microVM instead:
 
 ```env

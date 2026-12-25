@@ -15,20 +15,39 @@ import (
 	log "github.com/sirupsen/logrus"
 )
 
-type Worker struct {
-	artifactory *artifactory.Artifactory
-	buildOpts   firmware.Options
-	running     bool
-	inProgress  bool
+// API is what a worker needs from the build server.
+type API interface {
+	Claim(ctx context.Context) (*artifactory.BuildTask, error)
+	Finish(ctx context.Context, jobID string, result *artifactory.BuildResult) error
 }
 
-func New(artifactory *artifactory.Artifactory, buildOpts firmware.Options) *Worker {
-	return &Worker{
-		artifactory: artifactory,
-		buildOpts:   buildOpts,
-		running:     false,
-		inProgress:  false,
+type buildFunc func(ctx context.Context, task *artifactory.BuildTask) *artifactory.BuildResult
+
+type Worker struct {
+	api       API
+	sourceURL string
+	buildOpts firmware.Options
+
+	build      buildFunc
+	retryDelay time.Duration
+	stop       context.CancelFunc
+	stopped    context.Context
+	done       chan struct{}
+}
+
+func New(api API, sourceURL string, buildOpts firmware.Options) *Worker {
+	stopped, stop := context.WithCancel(context.Background())
+	worker := &Worker{
+		api:        api,
+		sourceURL:  sourceURL,
+		buildOpts:  buildOpts,
+		retryDelay: 5 * time.Second,
+		stop:       stop,
+		stopped:    stopped,
+		done:       make(chan struct{}),
 	}
+	worker.build = worker.buildTask
+	return worker
 }
 
 const (
@@ -38,6 +57,9 @@ const (
 	// jobCleanupGracePeriod is how long to wait, after a job timed out,
 	// for the build to stop and clean up before moving on.
 	jobCleanupGracePeriod = 2 * time.Minute
+
+	// reportTimeout is how long to try to deliver a result.
+	reportTimeout = 3 * time.Minute
 )
 
 // removeSourceDir deletes a build working directory. If a plain removal
@@ -75,55 +97,102 @@ func CleanupStaleBuilds(ctx context.Context) {
 	}
 }
 
-func (worker *Worker) build(
+// buildFirmware downloads the source code and builds the task.
+func buildFirmware(
 	ctx context.Context,
-	job *artifactory.BuildJobModel,
-) (*artifactory.BuildJobModel, error) {
+	task *artifactory.BuildTask,
+	sourceURL string,
+	recorder *buildlogs.Recorder,
+	sources source.Downloader,
+	builder firmware.Builder,
+) *artifactory.BuildResult {
+	result := &artifactory.BuildResult{LeaseID: task.LeaseID}
+	err := sources.Download(ctx, sourceURL, task.CommitHash)
+	if err == nil {
+		result.Firmware, err = builder.Build(
+			ctx, task.ContainerImage, task.Target, task.Release, task.BuildFlags)
+	}
+	switch {
+	case err != nil:
+		result.Firmware = nil
+		result.Error = err.Error()
+	case len(result.Firmware) == 0:
+		result.Error = "the build created an empty firmware"
+	}
+	result.Log = recorder.Logs()
+	return result
+}
+
+func (worker *Worker) buildTask(
+	ctx context.Context, task *artifactory.BuildTask,
+) *artifactory.BuildResult {
 	sourceDir, err := os.MkdirTemp(sourceDirParent, sourceDirPattern)
 	if err != nil {
-		log.Fatalf("failed to create tmp dir: %s", err)
+		return &artifactory.BuildResult{
+			LeaseID: task.LeaseID,
+			Error:   "failed to create source dir: " + err.Error(),
+		}
 	}
 	defer removeSourceDir(sourceDir)
 
 	recorder := buildlogs.NewRecorder()
-	gitDownloader := source.NewGitDownloader(sourceDir, recorder)
-	firmwareBuilder := firmware.NewBuilder(sourceDir, recorder, worker.buildOpts)
-
-	return worker.artifactory.Build(
-		ctx, job, recorder, gitDownloader, firmwareBuilder,
-	)
+	return buildFirmware(ctx, task, worker.sourceURL, recorder,
+		source.NewGitDownloader(sourceDir, recorder),
+		firmware.NewBuilder(sourceDir, recorder, worker.buildOpts))
 }
 
-func (worker *Worker) executeJob(job *artifactory.BuildJobModel) {
-	log.Debugf("starting %s job, result: %s", job.ID, job.Status)
+func (worker *Worker) executeTask(task *artifactory.BuildTask) *artifactory.BuildResult {
 	ctx, cancel := context.WithTimeout(context.Background(), artifactory.MaxBuildDuration)
 	defer cancel()
 	defer countJobProcessed()
 
-	waitCh := make(chan struct{})
-	go func() {
-		if _, err := worker.build(ctx, job); err != nil {
-			log.Errorf("failed to process next build job: %s", err)
-		}
-		close(waitCh)
-	}()
+	resultCh := make(chan *artifactory.BuildResult, 1)
+	go func() { resultCh <- worker.build(ctx, task) }()
 
 	select {
-	case <-waitCh: // finished normally
-		log.Infof("processed %s job, result: %s", job.ID, job.Status)
-		return
-
+	case result := <-resultCh: // finished normally
+		return result
 	case <-ctx.Done(): // timeout
-		log.Errorf("job %s timed out!", job.ID)
+		log.Errorf("job %s timed out!", task.JobID)
 	}
 
 	// Wait for the build to stop its container and remove its source dir,
 	// so that it neither leaks disk space nor competes with the next job.
 	select {
-	case <-waitCh:
-		log.Infof("cleaned up timed out job %s", job.ID)
+	case result := <-resultCh:
+		log.Infof("cleaned up timed out job %s", task.JobID)
+		return result
 	case <-time.After(jobCleanupGracePeriod):
-		log.Errorf("job %s still running %s after timeout, giving up", job.ID, jobCleanupGracePeriod)
+		log.Errorf("job %s still running %s after timeout, giving up", task.JobID, jobCleanupGracePeriod)
+		return &artifactory.BuildResult{LeaseID: task.LeaseID, Error: "build timed out"}
+	}
+}
+
+// report delivers a result, and keeps trying for a while if the API can't be
+// reached.
+func (worker *Worker) report(task *artifactory.BuildTask, result *artifactory.BuildResult) {
+	ctx, cancel := context.WithTimeout(context.Background(), reportTimeout)
+	defer cancel()
+	for {
+		err := worker.api.Finish(ctx, task.JobID, result)
+		if err == nil {
+			log.Infof("processed job %s, error: %q", task.JobID, result.Error)
+			return
+		}
+		log.Errorf("failed to report the result of job %s: %s", task.JobID, err)
+		if errors.Is(err, ErrRejected) || !sleep(ctx, worker.retryDelay) {
+			return
+		}
+	}
+}
+
+// sleep returns false if ctx was done first.
+func sleep(ctx context.Context, d time.Duration) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(d):
+		return true
 	}
 }
 
@@ -144,43 +213,33 @@ func (worker *Worker) PullImage(ctx context.Context, buildImage string) error {
 	return err
 }
 
+// Run builds one job after the other until Stop is called.
 func (worker *Worker) Run() {
-	worker.running = true
-	for worker.running {
-		worker.inProgress = true
-		job, err := worker.artifactory.ReservePendingBuild()
+	defer close(worker.done)
+	for worker.stopped.Err() == nil {
+		task, err := worker.api.Claim(worker.stopped)
 		if err != nil {
-			log.Errorf("failed to reserve next build job: %s", err)
-			time.Sleep(time.Second * 1)
+			if worker.stopped.Err() == nil {
+				log.Errorf("failed to get a job: %s", err)
+				sleep(worker.stopped, worker.retryDelay)
+			}
 			continue
 		}
-
-		if job != nil {
-			worker.executeJob(job)
-		} else {
-			time.Sleep(time.Second * 1)
+		if task != nil {
+			log.Infof("starting job %s: %s %s", task.JobID, task.Release, task.Target)
+			worker.report(task, worker.executeTask(task))
 		}
-
-		worker.inProgress = false
 	}
 }
 
+// Stop makes Run return after the current job, and waits for it.
 func (worker *Worker) Stop(ctx context.Context) error {
-	worker.running = false
-
-	shutdownDone := make(chan bool)
-	go func() {
-		for worker.inProgress {
-			time.Sleep(time.Second * 1)
-			log.Info("Waiting for processor shutdown...")
-		}
-		shutdownDone <- true
-	}()
-
+	worker.stop()
+	log.Info("Waiting for processor shutdown...")
 	select {
 	case <-ctx.Done():
 		return errors.New("failed to shutdown worker in time")
-	case <-shutdownDone:
+	case <-worker.done:
 		return nil
 	}
 }
