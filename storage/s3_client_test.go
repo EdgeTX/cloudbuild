@@ -3,11 +3,13 @@ package storage_test
 import (
 	"context"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/edgetx/cloudbuild/config"
 	"github.com/edgetx/cloudbuild/storage"
 	"github.com/stretchr/testify/assert"
@@ -52,11 +54,17 @@ func s3TestOpts(url string, immutable bool) *config.CloudbuildOpts {
 	}
 }
 
-func TestS3ClientUploadToCompatibleEndpoint(t *testing.T) {
+// isolateAWSEnv keeps the AWS settings of the host out of the test.
+func isolateAWSEnv(t *testing.T) {
+	t.Helper()
 	t.Setenv("AWS_REGION", "")
 	t.Setenv("AWS_DEFAULT_REGION", "")
 	t.Setenv("AWS_CONFIG_FILE", "/nonexistent")
 	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", "/nonexistent")
+}
+
+func TestS3ClientUploadToCompatibleEndpoint(t *testing.T) {
+	isolateAWSEnv(t)
 
 	srv, got := newS3TestServer(t)
 	opts := s3TestOpts(srv.URL, true)
@@ -86,4 +94,36 @@ func TestS3ClientUploadToCompatibleEndpoint(t *testing.T) {
 
 	// Region falls back to us-east-1 when none is configured.
 	assert.Contains(t, got.header.Get("Authorization"), "/us-east-1/s3/aws4_request")
+}
+
+// The default (EBUILD_S3_URL_IMMUTABLE unset) is virtual-host style: the
+// bucket is prepended to the host and does not appear in the path.
+func TestS3ClientUploadVirtualHostStyle(t *testing.T) {
+	isolateAWSEnv(t)
+
+	srv, got := newS3TestServer(t)
+	opts := s3TestOpts("http://s3.example.test", false)
+
+	client, err := storage.NewS3ClientFromConfig(context.Background(), opts)
+	require.NoError(t, err)
+
+	// Send every request to the test server, whatever its hostname.
+	transport := &http.Transport{
+		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, network, srv.Listener.Addr().String())
+		},
+	}
+	t.Cleanup(transport.CloseIdleConnections)
+	client = s3.New(client.Options(), func(o *s3.Options) {
+		o.HTTPClient = &http.Client{Transport: transport}
+	})
+
+	s := storage.NewS3ArtifactStorage(opts.StorageS3Bucket, client)
+	require.NoError(t, s.Upload(context.Background(), []byte("firmware"), "fw.bin"))
+
+	assert.Equal(t, http.MethodPut, got.method)
+	assert.Equal(t, "test-bucket.s3.example.test", got.host)
+	assert.Equal(t, "/fw.bin", got.path)
+	assert.Equal(t, "firmware", got.body)
 }
