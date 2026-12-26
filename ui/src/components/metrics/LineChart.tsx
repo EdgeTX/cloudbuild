@@ -26,7 +26,9 @@ function axisMax(max: number, format: Format): number {
   if (max <= 0) return 1;
   if (format === seconds && max > MINUTE) return MINUTE * axisMax(max / MINUTE, count);
   const power = 10 ** Math.floor(Math.log10(max));
-  return [1, 2, 4, 6, 8, 10].map((m) => m * power).find((v) => v >= max) ?? max;
+  // The axis has 4 steps. Those of counts must be whole numbers.
+  const fits = (v: number) => v >= max && (format !== count || v % 4 === 0);
+  return [1, 2, 4, 6, 8, 10, 12].map((m) => m * power).find(fits) ?? max;
 }
 
 const formatTime = (time: number, options: Intl.DateTimeFormatOptions) =>

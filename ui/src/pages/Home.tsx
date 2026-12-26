@@ -4,9 +4,9 @@ import { WarningOutlined } from "@ant-design/icons";
 import { Link } from "react-router-dom";
 import Layout from "@comps/Layout";
 import ServerErrors from "@comps/jobs/ServerErrors";
-import { count, Format, gigabytes, percent, seconds } from "@comps/metrics/format";
+import { count, Format, gigabytes, percent } from "@comps/metrics/format";
 import { Lines } from "@comps/metrics/Panel";
-import { quantile, REQUESTS, share } from "@comps/metrics/queries";
+import { REQUESTS, share, waited } from "@comps/metrics/queries";
 import { useJobsData } from "@hooks/useJobsData";
 import { RANGES, useMetric } from "@hooks/useMetrics";
 import { useWorkersData } from "@hooks/useWorkersData";
@@ -39,10 +39,10 @@ const TRENDS: Trend[] = [
     format: percent,
   },
   {
-    title: "Typical waiting time",
-    query: (offset) => quantile(0.5, "build_wait_seconds_bucket", "$range", offset),
+    title: "Builds that had to wait",
+    query: (offset) => waited(5, "$range", offset),
     counter: "build_wait_seconds_count",
-    format: seconds,
+    format: count,
   },
 ];
 
