@@ -6,7 +6,32 @@ import (
 	"github.com/edgetx/cloudbuild/firmware"
 )
 
+// RequestOutcome tells what a request for a build led to.
+type RequestOutcome string
+
+const (
+	OutcomeReady   RequestOutcome = "ready"   // had been built already
+	OutcomeNew     RequestOutcome = "new"     // has to be built
+	OutcomePending RequestOutcome = "pending" // somebody else is waiting for it, too
+	OutcomeRetry   RequestOutcome = "retry"   // failed before, is built again
+	OutcomeFailed  RequestOutcome = "failed"  // failed too often to try again
+)
+
+func outcomeOfExisting(job *BuildJobModel) RequestOutcome {
+	switch job.Status {
+	case BuildSuccess:
+		return OutcomeReady
+	case BuildError:
+		return OutcomeFailed
+	case VoidStatus, WaitingForBuild, BuildInProgress:
+	}
+	return OutcomePending
+}
+
 type BuildJobDto struct {
+	// Outcome is only set in the answer to a request.
+	Outcome RequestOutcome `json:"-"`
+
 	ID             string               `json:"id"`
 	Status         BuildStatus          `json:"status"`
 	BuildAttempts  int64                `json:"build_attempts"`

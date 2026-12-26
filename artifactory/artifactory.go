@@ -129,9 +129,7 @@ func (artifactory *Artifactory) GetLogs(jobID string) (*[]AuditLogDto, error) {
 	return &auditLogs, nil
 }
 
-func (artifactory *Artifactory) restartFailedJob(
-	requesterIP string, job *BuildJobModel,
-) (*BuildJobDto, error) {
+func (artifactory *Artifactory) restartFailedJob(requesterIP string, job *BuildJobModel) error {
 	job.AuditLogs = append(job.AuditLogs, AuditLogModel{
 		RequestIP: requesterIP,
 		From:      BuildError,
@@ -139,42 +137,55 @@ func (artifactory *Artifactory) restartFailedJob(
 	})
 	job.Status = WaitingForBuild
 
-	err := artifactory.BuildJobsRepository.Save(job)
-	if err != nil {
-		return nil, err
+	if err := artifactory.BuildJobsRepository.Save(job); err != nil {
+		return err
 	}
 	artifactory.jobAdded()
-
-	return BuildJobDtoFromModel(job, artifactory.PrefixURL)
+	return nil
 }
 
 func (artifactory *Artifactory) CreateBuildJob(
 	requesterIP string, request *BuildRequest,
 ) (*BuildJobDto, error) {
+	job, outcome, err := artifactory.findOrCreateJob(requesterIP, request)
+	if err != nil {
+		return nil, err
+	}
+	dto, err := BuildJobDtoFromModel(job, artifactory.PrefixURL)
+	if err != nil {
+		return nil, err
+	}
+	dto.Outcome = outcome
+	return dto, nil
+}
+
+func (artifactory *Artifactory) findOrCreateJob(
+	requesterIP string, request *BuildRequest,
+) (*BuildJobModel, RequestOutcome, error) {
 	job, err := artifactory.BuildJobsRepository.Get(request)
 	if err != nil {
-		return nil, fmt.Errorf("failed to check for existing build: %w", err)
+		return nil, "", fmt.Errorf("failed to check for existing build: %w", err)
 	}
 
 	if job != nil {
 		// restart failed build until MaxBuildAttemps
 		if job.Status == BuildError && job.BuildAttempts < MaxBuildAttempts {
-			return artifactory.restartFailedJob(requesterIP, job)
+			return job, OutcomeRetry, artifactory.restartFailedJob(requesterIP, job)
 		}
-		return BuildJobDtoFromModel(job, artifactory.PrefixURL)
+		return job, outcomeOfExisting(job), nil
 	}
 
 	buildFlags, err := request.GetBuildFlags()
 	if err != nil {
-		return nil, fmt.Errorf("failed to get build flags: %w", err)
+		return nil, "", fmt.Errorf("failed to get build flags: %w", err)
 	}
 	optFlagsJSON, err := json.Marshal(request.Flags)
 	if err != nil {
-		return nil, fmt.Errorf("failed to marshal option flags: %w", err)
+		return nil, "", fmt.Errorf("failed to marshal option flags: %w", err)
 	}
 	buildFlagsJSON, err := json.Marshal(buildFlags)
 	if err != nil {
-		return nil, fmt.Errorf("failed to marshal build flags: %w", err)
+		return nil, "", fmt.Errorf("failed to marshal build flags: %w", err)
 	}
 
 	buildContainer := request.GetBuildContainerImage()
@@ -200,17 +211,19 @@ func (artifactory *Artifactory) CreateBuildJob(
 		},
 	})
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	artifactory.jobAdded()
 
-	return BuildJobDtoFromModel(job, artifactory.PrefixURL)
+	return job, OutcomeNew, nil
 }
 
 func (artifactory *Artifactory) RunGarbageCollector() {
 	jobsRepo := artifactory.BuildJobsRepository
 	for {
-		_ = jobsRepo.TimeoutBuilds(MaxBuildDuration + resultGracePeriod)
+		if lost, err := jobsRepo.TimeoutBuilds(MaxBuildDuration + resultGracePeriod); err == nil {
+			metricBuildLost.Add(float64(lost))
+		}
 		time.Sleep(time.Second * 1)
 	}
 }

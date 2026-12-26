@@ -88,10 +88,10 @@ func (artifactory *Artifactory) ClaimBuild(ctx context.Context, worker string) (
 			return nil, err
 		}
 		if job != nil {
+			metricBuildWait.Observe(job.Waited.Seconds())
 			task, err := buildTaskFromModel(job)
 			if err != nil {
-				return nil, errors.Join(err, artifactory.BuildJobsRepository.FinishBuild(
-					job.ID, job.LeaseID, err.Error(), nil))
+				return nil, errors.Join(err, artifactory.buildFailed(job, err.Error(), ErrorInternal))
 			}
 			return task, nil
 		}
@@ -101,6 +101,14 @@ func (artifactory *Artifactory) ClaimBuild(ctx context.Context, worker string) (
 		case <-time.After(claimRetryInterval):
 		}
 	}
+}
+
+func (artifactory *Artifactory) buildFailed(job *BuildJobModel, buildLog string, reason BuildErrorType) error {
+	err := artifactory.BuildJobsRepository.FinishBuild(job.ID, job.LeaseID, buildLog, nil)
+	if err == nil {
+		countBuildResult(job, string(reason))
+	}
+	return err
 }
 
 // FinishBuild stores the result of a job claimed with ClaimBuild.
@@ -127,21 +135,25 @@ func (artifactory *Artifactory) FinishBuild(ctx context.Context, jobID string, r
 	buildLog := strings.ReplaceAll(result.Log, "\x00", "")
 	if result.Error != "" {
 		reason := strings.ReplaceAll(result.Error, "\x00", "")
-		log.Infof("build %s failed: %q", jobID, reason)
-		return artifactory.BuildJobsRepository.FinishBuild(
-			id, result.LeaseID, buildLog+"\n"+reason, nil)
+		buildLog += "\n" + reason
+		class := ClassifyBuildError(time.Since(job.BuildStartedAt), buildLog)
+		log.Infof("build %s failed (%s): %q", jobID, class, reason)
+		return artifactory.buildFailed(job, buildLog, class)
 	}
 
 	fileName := fmt.Sprintf("%s-%s", job.CommitHash, job.BuildFlagsHash)
 	if err := artifactory.ArtifactStorage.Upload(ctx, result.Firmware, fileName); err != nil {
 		err = fmt.Errorf("failed to store firmware: %w", err)
-		return errors.Join(err, artifactory.BuildJobsRepository.FinishBuild(
-			id, result.LeaseID, buildLog+"\n"+err.Error(), nil))
+		return errors.Join(err, artifactory.buildFailed(job, buildLog+"\n"+err.Error(), ErrorStorage))
 	}
-	return artifactory.BuildJobsRepository.FinishBuild(id, result.LeaseID, buildLog, &ArtifactModel{
+	err = artifactory.BuildJobsRepository.FinishBuild(id, result.LeaseID, buildLog, &ArtifactModel{
 		BuildJobID: id.String(),
 		Slug:       "firmware",
 		Filename:   fileName,
 		Size:       int64(len(result.Firmware)),
 	})
+	if err == nil {
+		countBuildResult(job, resultSuccess)
+	}
+	return err
 }

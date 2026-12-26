@@ -5,7 +5,7 @@ test:
 
 # Deletes all data in the database POSTGRES_DSN
 test-postgres:
-	EBUILD_TEST_POSTGRES_DSN="$(POSTGRES_DSN)" go test -v -count=1 -p 1 ./artifactory ./database
+	EBUILD_TEST_POSTGRES_DSN="$(POSTGRES_DSN)" go test -v -count=1 -p 1 ./artifactory ./database ./usage
 
 migrate:
 	go run cmd/db/main.go -migrate

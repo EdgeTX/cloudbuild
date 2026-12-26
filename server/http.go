@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"net"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"github.com/edgetx/cloudbuild/config"
 	"github.com/edgetx/cloudbuild/processor"
 	"github.com/edgetx/cloudbuild/targets"
+	"github.com/edgetx/cloudbuild/usage"
 	"github.com/gin-contrib/static"
 	"github.com/gin-gonic/gin"
 	"github.com/gin-gonic/gin/binding"
@@ -36,11 +38,17 @@ type Application struct {
 	auth        Authenticator
 	workers     *processor.WorkerDB
 	promReg     *prometheus.Registry
+	sources     *usage.Sources
+
+	behindCloudflare bool
 }
 
-func New(art *artifactory.Artifactory,
+func New(
+	ctx context.Context,
+	art *artifactory.Artifactory,
 	auth Authenticator,
 	workers *processor.WorkerDB,
+	sources *usage.Sources,
 ) *Application {
 	r := RegisterMetrics()
 	go art.RunMetrics(
@@ -48,11 +56,13 @@ func New(art *artifactory.Artifactory,
 		metricBuildRequestBuilding,
 		metricBuildRequestFailed,
 	)
+	go sources.Run(ctx, setSources)
 	return &Application{
 		artifactory: art,
 		auth:        auth,
 		workers:     workers,
 		promReg:     r,
+		sources:     sources,
 	}
 }
 
@@ -163,6 +173,7 @@ func (app *Application) writeTargets(c *gin.Context) {
 func (app *Application) createBuildJob(c *gin.Context) {
 	req, err := bindBuildRequest(c)
 	if err != nil {
+		countRejected(err)
 		return
 	}
 
@@ -172,11 +183,8 @@ func (app *Application) createBuildJob(c *gin.Context) {
 		return
 	}
 
-	metricBuildRequestTotal.WithLabelValues(
-		req.Release,
-		req.Target,
-	).Inc()
-
+	app.countRequest(c, req, job)
+	countDelivery(req, job)
 	c.JSON(http.StatusCreated, job)
 }
 
@@ -197,6 +205,7 @@ func (app *Application) buildJobStatus(c *gin.Context) {
 		)
 		return
 	}
+	countDelivery(req, job)
 	c.JSON(http.StatusOK, job)
 }
 
@@ -264,6 +273,7 @@ func (app *Application) Start(listen string, opts *config.CloudbuildOpts) error 
 
 	if opts.TrustedPlatform == "cloudflare" {
 		router.TrustedPlatform = gin.PlatformCloudflare
+		app.behindCloudflare = true
 	} else {
 		router.SetTrustedProxies(nil) //nolint:errcheck
 	}

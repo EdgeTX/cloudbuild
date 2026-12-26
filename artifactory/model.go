@@ -49,6 +49,8 @@ type BuildJobModel struct {
 	BuildEndedAt   time.Time
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
+	// Waited is only set by ReservePendingBuild.
+	Waited time.Duration `gorm:"-"`
 }
 
 func (BuildJobModel) TableName() string {

@@ -16,6 +16,7 @@ import (
 	"github.com/edgetx/cloudbuild/processor"
 	"github.com/edgetx/cloudbuild/server"
 	"github.com/edgetx/cloudbuild/targets"
+	"github.com/edgetx/cloudbuild/usage"
 	"github.com/gin-gonic/gin"
 	log "github.com/sirupsen/logrus"
 	"github.com/spf13/cobra"
@@ -70,7 +71,12 @@ func (s *serverRunner) runAPI(cmd *cobra.Command, args []string) {
 	go processor.GarbageCollector(s.opts)
 	go art.RunGarbageCollector()
 	go art.RunCleanup(s.ctx, artifactory.NewRetentionPolicyFromConfig(s.opts), s.opts.CleanupLeftoverFiles)
-	app := server.New(art, auth, processor.NewWorkerDB(s.opts))
+	sources, err := usage.NewSourcesFromConfig(s.opts)
+	if err != nil {
+		fmt.Printf("failed to set up the usage metrics: %s", err)
+		os.Exit(1)
+	}
+	app := server.New(s.ctx, art, auth, processor.NewWorkerDB(s.opts), sources)
 	err = app.Start(
 		fmt.Sprintf("%s:%d",
 			s.opts.HTTPBindAddress,
