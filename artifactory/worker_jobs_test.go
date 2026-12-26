@@ -336,7 +336,7 @@ func TestListServerErrors(t *testing.T) {
 	require.NoError(t, err)
 	rows, ok := page.Rows.(*[]artifactory.BuildJobDto)
 	require.True(t, ok, "%T", page.Rows)
-	var got []string
+	got := make([]string, 0, len(*rows))
 	for _, job := range *rows {
 		got = append(got, jobs[job.ID])
 		assert.Equal(t, "w0@host", job.Worker)
