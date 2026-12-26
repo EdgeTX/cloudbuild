@@ -259,6 +259,7 @@ func RegisterMetrics() *prometheus.Registry {
 		metricBuildRequestOption,
 		metricBuildRequestCountry,
 		metricBuildRequestClient,
+		metricBuildRequestOS,
 		metricBuildRequestRejected,
 		metricBuildRequestSources,
 		metricFirmwareDelivered,
