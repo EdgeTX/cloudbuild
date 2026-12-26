@@ -37,9 +37,17 @@ func BuildJobDtoFromModel(model *BuildJobModel, prefixURL *url.URL) (*BuildJobDt
 	for i := range model.AuditLogs {
 		auditLogs = append(auditLogs, AuditLogDtoFromModel(&model.AuditLogs[i]))
 	}
+	var errorType BuildErrorType
+	var message string
+	if model.Status == BuildError {
+		errorType = model.ErrorType
+		message = errorType.Message()
+	}
 	return &BuildJobDto{
 		ID:             model.ID.String(),
 		Status:         model.Status,
+		ErrorType:      errorType,
+		Error:          message,
 		BuildAttempts:  model.BuildAttempts,
 		CommitHash:     model.CommitHash,
 		CommitRef:      model.CommitRef,

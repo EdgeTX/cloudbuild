@@ -200,6 +200,7 @@ func TestFinishBuildWithError(t *testing.T) {
 	assert.Equal(t, artifactory.BuildError, job.Status)
 	assert.Empty(t, job.Artifacts)
 	require.Len(t, job.AuditLogs, 2)
+	assert.Equal(t, artifactory.ErrorOther, job.ErrorType)
 	logs := job.AuditLogs[0].StdOut + job.AuditLogs[1].StdOut
 	assert.Contains(t, logs, "compiling")
 	assert.Contains(t, logs, "no space left")
@@ -218,6 +219,7 @@ func TestFinishBuildWhenUploadFails(t *testing.T) {
 	})
 	require.ErrorIs(t, err, errUpload)
 	job := loadJob(t, task.JobID)
+	assert.Equal(t, artifactory.ErrorStorage, job.ErrorType)
 	assert.Equal(t, artifactory.BuildError, job.Status)
 	assert.Empty(t, job.Artifacts)
 }
@@ -248,6 +250,7 @@ func TestResultAfterTimeoutIsRefused(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), lost)
 	assert.Equal(t, artifactory.BuildError, loadJob(t, task.JobID).Status)
+	assert.Equal(t, artifactory.ErrorInternal, loadJob(t, task.JobID).ErrorType)
 
 	// even if another worker is on it by now
 	setColumns(t, model, map[string]any{"status": artifactory.WaitingForBuild, "build_ended_at": time.Time{}})
@@ -312,4 +315,119 @@ func TestListJobsByDuration(t *testing.T) {
 		require.True(t, ok, "%T", page.Rows)
 		assert.Equal(t, first, (*jobs)[0].ID, "descending: %t", desc)
 	}
+}
+
+// failBuild builds the waiting job, with an error in the log.
+func failBuild(t *testing.T, art *artifactory.Artifactory, buildLog string) {
+	t.Helper()
+	require.NoError(t, testDB.Model(&artifactory.BuildJobModel{}).Where("target = ?", target).
+		UpdateColumn("build_ended_at", time.Time{}).Error, "no need to wait")
+	task := claimJob(t, art, "w0")
+	require.NoError(t, art.FinishBuild(context.Background(), task.JobID, &artifactory.BuildResult{
+		LeaseID: task.LeaseID, Error: "exit status 1", Log: buildLog,
+	}))
+}
+
+func TestPermanentErrorIsNotRetried(t *testing.T) {
+	for buildLog, want := range map[string]artifactory.BuildErrorType{
+		"region `FLASH' overflowed by 8 bytes": artifactory.ErrorTooBig,
+		"/src/a.cpp:1:1: error: x":             artifactory.ErrorCompile,
+		"undefined reference to `bt_init'":     artifactory.ErrorLink,
+	} {
+		require.NoError(t, resetDB(testCfg.DatabaseDSN))
+		art := newArtifactory(testDB, nil)
+		job, err := art.CreateBuildJob("127.0.0.1", request)
+		require.NoError(t, err)
+		assert.Empty(t, job.Error)
+		failBuild(t, art, buildLog)
+		require.NoError(t, testDB.Model(&artifactory.BuildJobModel{}).Where("target = ?", target).
+			UpdateColumn("build_ended_at", time.Now().Add(-24*time.Hour)).Error, "not even a day later")
+
+		again, err := art.CreateBuildJob("127.0.0.1", request)
+		require.NoError(t, err)
+		assert.Equal(t, artifactory.OutcomeFailed, again.Outcome)
+		status, err := art.GetBuild(request)
+		require.NoError(t, err)
+		for _, dto := range []*artifactory.BuildJobDto{again, status} {
+			assert.Equal(t, artifactory.BuildError, dto.Status)
+			assert.Equal(t, want, dto.ErrorType)
+			assert.Equal(t, want.Message(), dto.Error)
+			assert.Equal(t, int64(1), dto.BuildAttempts)
+		}
+	}
+}
+
+func TestTransientErrorIsRetried(t *testing.T) {
+	require.NoError(t, resetDB(testCfg.DatabaseDSN))
+	art := newArtifactory(testDB, nil)
+	ask := func() *artifactory.BuildJobDto {
+		job, err := art.CreateBuildJob("127.0.0.1", request)
+		require.NoError(t, err)
+		return job
+	}
+	missing := "fatal: repository 'http://localhost/Someone/new.git/' not found"
+	ask()
+	for attempt := 1; attempt <= artifactory.MaxBuildAttempts; attempt++ {
+		failBuild(t, art, missing)
+		job := ask()
+		if attempt < artifactory.MaxBuildAttempts {
+			assert.Equal(t, artifactory.OutcomeRetry, job.Outcome)
+			assert.Equal(t, artifactory.WaitingForBuild, job.Status)
+			assert.Empty(t, job.ErrorType)
+			assert.Empty(t, job.Error)
+			continue
+		}
+		assert.Equal(t, artifactory.OutcomeFailed, job.Outcome, "no more attempts for now")
+		assert.Equal(t, artifactory.ErrorSource, job.ErrorType)
+	}
+	// somebody may have solved the problem by now
+	require.NoError(t, testDB.Model(&artifactory.BuildJobModel{}).Where("target = ?", target).
+		UpdateColumn("build_ended_at", time.Now().Add(-2*time.Hour)).Error)
+	job := ask()
+	assert.Equal(t, artifactory.OutcomeRetry, job.Outcome)
+	assert.Zero(t, job.BuildAttempts)
+	failBuild(t, art, missing)
+	assert.Equal(t, artifactory.OutcomeRetry, ask().Outcome, "has all its attempts again")
+}
+
+func TestErrorIsGoneAfterSuccess(t *testing.T) {
+	require.NoError(t, resetDB(testCfg.DatabaseDSN))
+	store := &MockStorage{}
+	store.On("Upload", mock.Anything, mock.Anything, mock.Anything).Return(nil)
+	art := newArtifactory(testDB, store)
+	_, err := art.CreateBuildJob("127.0.0.1", request)
+	require.NoError(t, err)
+	failBuild(t, art, "failed to pull container image: exit status 125")
+	_, err = art.CreateBuildJob("127.0.0.1", request)
+	require.NoError(t, err)
+	require.NoError(t, testDB.Model(&artifactory.BuildJobModel{}).Where("target = ?", target).
+		UpdateColumn("build_ended_at", time.Time{}).Error)
+	task := claimJob(t, art, "w0")
+	require.NoError(t, art.FinishBuild(context.Background(), task.JobID, &artifactory.BuildResult{
+		LeaseID: task.LeaseID, Firmware: []byte("edgetx"),
+	}))
+	job, err := art.GetBuild(request)
+	require.NoError(t, err)
+	assert.Equal(t, artifactory.BuildSuccess, job.Status)
+	assert.Empty(t, job.ErrorType)
+	assert.Empty(t, job.Error)
+}
+
+// Jobs that failed before errors were stored have none, or NULL.
+func TestErrorOfOldJobComesFromLog(t *testing.T) {
+	require.NoError(t, resetDB(testCfg.DatabaseDSN))
+	art := newArtifactory(testDB, nil)
+	created, err := art.CreateBuildJob("127.0.0.1", request)
+	require.NoError(t, err)
+	failBuild(t, art, "fatal: repository 'x' not found")
+	_, err = art.CreateBuildJob("127.0.0.1", request)
+	require.NoError(t, err)
+	failBuild(t, art, "region `FLASH' overflowed by 8 bytes")
+	require.NoError(t, testDB.Exec("UPDATE build_jobs SET error_type = NULL").Error)
+
+	job, err := art.CreateBuildJob("127.0.0.1", request)
+	require.NoError(t, err)
+	assert.Equal(t, artifactory.OutcomeFailed, job.Outcome)
+	assert.Equal(t, artifactory.ErrorTooBig, job.ErrorType)
+	assert.Equal(t, artifactory.ErrorTooBig, loadJob(t, created.ID).ErrorType, "stored")
 }

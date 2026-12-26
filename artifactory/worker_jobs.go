@@ -104,7 +104,7 @@ func (artifactory *Artifactory) ClaimBuild(ctx context.Context, worker string) (
 }
 
 func (artifactory *Artifactory) buildFailed(job *BuildJobModel, buildLog string, reason BuildErrorType) error {
-	err := artifactory.BuildJobsRepository.FinishBuild(job.ID, job.LeaseID, buildLog, nil)
+	err := artifactory.BuildJobsRepository.FinishBuild(job.ID, job.LeaseID, buildLog, nil, reason)
 	if err == nil {
 		countBuildResult(job, string(reason))
 	}
@@ -151,7 +151,7 @@ func (artifactory *Artifactory) FinishBuild(ctx context.Context, jobID string, r
 		Slug:       "firmware",
 		Filename:   fileName,
 		Size:       int64(len(result.Firmware)),
-	})
+	}, "")
 	if err == nil {
 		countBuildResult(job, resultSuccess)
 	}

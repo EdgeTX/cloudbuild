@@ -58,7 +58,9 @@ func TestRequestOutcome(t *testing.T) {
 	assert.Equal(t, artifactory.OutcomePending, ask())
 	set := func(status artifactory.BuildStatus, attempts int) {
 		require.NoError(t, testDB.Model(&artifactory.BuildJobModel{}).Where("target = ?", target).
-			UpdateColumns(map[string]any{"status": status, "build_attempts": attempts}).Error)
+			UpdateColumns(map[string]any{
+				"status": status, "build_attempts": attempts, "build_ended_at": time.Now(),
+			}).Error)
 	}
 	set(artifactory.BuildInProgress, 1)
 	assert.Equal(t, artifactory.OutcomePending, ask())

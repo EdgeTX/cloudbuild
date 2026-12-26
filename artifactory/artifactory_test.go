@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/edgetx/cloudbuild/artifactory"
 	"github.com/edgetx/cloudbuild/config"
@@ -176,6 +177,7 @@ func TestCreatesBuildJobWhenBuildExistsInErrorState(t *testing.T) {
 
 	model.Status = artifactory.BuildError
 	model.BuildAttempts = artifactory.MaxBuildAttempts
+	model.BuildEndedAt = time.Now()
 	assert.Nil(t, repository.Save(model))
 
 	job, err = art.CreateBuildJob("127.0.0.1", request)

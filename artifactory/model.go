@@ -26,6 +26,8 @@ const (
 	MaxBuildDuration = time.Minute * 15
 	// resultGracePeriod is what a worker gets on top to clean up and report.
 	resultGracePeriod = time.Minute * 5
+	// retryPause is how long a build isn't tried again after MaxBuildAttempts.
+	retryPause = time.Hour
 )
 
 type BuildJobModel struct {
@@ -43,8 +45,10 @@ type BuildJobModel struct {
 	AuditLogs      []AuditLogModel `gorm:"foreignKey:BuildJobID;constraint:OnDelete:CASCADE"`
 	// Worker is the last one that got the job. LeaseID identifies its attempt
 	// and is only set while the job is being built.
-	Worker         string
-	LeaseID        string
+	Worker  string
+	LeaseID string
+	// ErrorType is only set for failed builds.
+	ErrorType      BuildErrorType
 	BuildStartedAt time.Time
 	BuildEndedAt   time.Time
 	CreatedAt      time.Time
@@ -60,6 +64,13 @@ func (BuildJobModel) TableName() string {
 // heldWith tells whether the job is being built under the given lease.
 func (base *BuildJobModel) heldWith(leaseID string) bool {
 	return base.Status == BuildInProgress && leaseID != "" && base.LeaseID == leaseID
+}
+
+// canRetry tells whether to build a failed job again when somebody asks for it.
+// That is pointless if the source is the reason, as it doesn't change.
+func (base *BuildJobModel) canRetry() bool {
+	return !base.ErrorType.permanent() &&
+		(base.BuildAttempts < MaxBuildAttempts || time.Since(base.BuildEndedAt) > retryPause)
 }
 
 func (base *BuildJobModel) BeforeCreate(db *gorm.DB) error {
