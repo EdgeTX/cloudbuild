@@ -19,7 +19,11 @@ const items: MenuProps["items"] = [
   {
     label: <Link to="/workers">Workers</Link>,
     key: "/workers",
-  }
+  },
+  {
+    label: <Link to="/statistics">Metrics</Link>,
+    key: "/statistics",
+  },
 ];
 
 function Navbar() {

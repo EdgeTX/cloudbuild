@@ -6,6 +6,7 @@ import { AuthContext, useAuthenticated } from "@hooks/useAuthenticated";
 import Home from "@pages/Home";
 import Jobs from "@pages/Jobs";
 import Workers from "@pages/Workers";
+import Metrics from "@pages/Metrics";
 import JobCreation from "./pages/JobCreation";
 
 function App() {
@@ -30,6 +31,8 @@ function App() {
             <Route path="jobs" element={<Jobs />} />
             <Route path="create" element={<JobCreation />} />
             <Route path="workers" element={<Workers />} />
+            {/* /metrics is where the API serves its own metrics */}
+            <Route path="statistics" element={<Metrics />} />
             <Route path="*" element={<Navigate to="home" replace />} />
           </Routes>
         )}

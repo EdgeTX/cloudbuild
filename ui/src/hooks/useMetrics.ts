@@ -1,0 +1,108 @@
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useContext } from "react";
+import { AuthContext, AuthContextType } from "@hooks/useAuthenticated";
+
+const REFRESH_INTERVAL = 60000;
+
+interface Range {
+  label: string;
+  seconds: number;
+  step: number; // seconds per point
+  stepLabel: string;
+}
+
+const RANGES: Range[] = [
+  { label: "1 day", seconds: 86400, step: 1800, stepLabel: "30 minutes" },
+  { label: "7 days", seconds: 7 * 86400, step: 3 * 3600, stepLabel: "3 hours" },
+  { label: "30 days", seconds: 30 * 86400, step: 12 * 3600, stepLabel: "12 hours" },
+  { label: "90 days", seconds: 90 * 86400, step: 86400, stepLabel: "day" },
+  { label: "1 year", seconds: 365 * 86400, step: 7 * 86400, stepLabel: "week" },
+];
+
+interface Sample {
+  labels: Record<string, string>;
+  value: number;
+}
+
+// Values by time in seconds.
+type Points = Map<number, number>;
+
+interface Result {
+  metric: Record<string, string>;
+  value?: [number, string];
+  values?: [number, string][];
+}
+
+// Prometheus also answers with NaN, like for 0 divided by 0.
+const isNumber = ([, value]: [number, string]) => Number.isFinite(+value);
+
+async function ask(token: string, path: string, params: Record<string, string>) {
+  let response: Response;
+  try {
+    response = await fetch(`api/metrics/${path}?${new URLSearchParams(params)}`, {
+      headers: { "Authorization": `Bearer ${token}` },
+    });
+  } catch (err) {
+    throw new Error("Oops! Could not fetch metrics", { cause: err });
+  }
+  if (response.status === 501) {
+    throw new Error("Metrics are not set up on this server (metrics-url)");
+  }
+  if (!response.ok) {
+    throw new Error("Oops! An error occurred while retrieving metrics");
+  }
+  return (await response.json()).data.result as Result[];
+}
+
+const useToken = () => (useContext(AuthContext) as AuthContextType).token;
+
+// $range and $step in a query stand for the selected period and its steps.
+const fill = (query: string, range: Range) =>
+  query.replaceAll("$range", `${range.seconds}s`).replaceAll("$step", `${range.step}s`);
+
+// Current values, one for each combination of labels.
+function useMetric(query: string, range: Range) {
+  const token = useToken();
+  return useQuery<Sample[], Error>({
+    queryKey: ["metric", { token, query, range: range.seconds }],
+    refetchInterval: REFRESH_INTERVAL,
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const result = await ask(token, "query", { query: fill(query, range) });
+      return result.flatMap(({ metric, value }) =>
+        value && isNumber(value) ? [{ labels: metric, value: +value[1] }] : []);
+    },
+  });
+}
+
+interface History {
+  times: number[];
+  series: Points[]; // one for each query
+}
+
+function useMetricHistory(queries: string[], range: Range) {
+  const token = useToken();
+  return useQuery<History, Error>({
+    queryKey: ["metricHistory", { token, queries, range: range.seconds }],
+    refetchInterval: REFRESH_INTERVAL,
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const end = Math.floor(Date.now() / 1000 / range.step) * range.step;
+      const times: number[] = [];
+      for (let t = end - range.seconds; t <= end; t += range.step) times.push(t);
+      const series = await Promise.all(queries.map(async (query) => {
+        const [first] = await ask(token, "query_range", {
+          query: fill(query, range),
+          start: String(times[0]),
+          end: String(end),
+          step: `${range.step}s`,
+        });
+        return new Map((first?.values ?? []).filter(isNumber).map(([t, v]) => [t, +v]));
+      }));
+      return { times, series };
+    },
+  });
+}
+
+export type { History, Points, Range, Sample };
+export { RANGES, useMetric, useMetricHistory };

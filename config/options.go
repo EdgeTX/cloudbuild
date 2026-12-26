@@ -81,6 +81,7 @@ type CloudbuildOpts struct {
 	TrustedPlatform string   `mapstructure:"platform"`
 	AdminHost       string   `mapstructure:"admin-host"`
 	WorkerHost      string   `mapstructure:"worker-host"`
+	MetricsURL      string   `mapstructure:"metrics-url"`
 
 	// Database options:
 	DatabaseDSN  string `mapstructure:"database-dsn"`
@@ -265,6 +266,10 @@ func (o *CloudbuildOpts) BindAPIOpts(c *cobra.Command) {
 	c.Flags().StringVar(
 		&o.WorkerHost, "worker-host", o.WorkerHost,
 		"Host name under which workers reach the API (default: all)",
+	)
+	c.Flags().StringVar(
+		&o.MetricsURL, "metrics-url", o.MetricsURL,
+		"Prometheus or VictoriaMetrics server that the dashboard shows data from",
 	)
 	c.Flags().StringVar(
 		&o.TargetsDef, "targets", o.TargetsDef, "Targets definition",

@@ -1,0 +1,99 @@
+.metrics {
+  --metrics-surface: #ffffff;
+  --metrics-text: #191919;
+  --metrics-text-2: #666666;
+  --metrics-grid: #e7e7e7;
+  --metrics-1: #257de0;
+  --metrics-2: #f47230;
+  --metrics-3: #00b894;
+}
+
+@media (prefers-color-scheme: dark) {
+  .metrics {
+    --metrics-surface: #141414;
+    --metrics-text: #efefef;
+    --metrics-text-2: #9c9c9c;
+    --metrics-grid: #303030;
+    --metrics-1: #338ced;
+    --metrics-2: #e76624;
+    --metrics-3: #00a888;
+  }
+}
+
+.metrics-muted {
+  color: var(--metrics-text-2);
+}
+
+.metrics-value {
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.metrics-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-bottom: 8px;
+  color: var(--metrics-text-2);
+}
+
+.metrics-key {
+  display: inline-block;
+  width: 12px;
+  height: 3px;
+  margin-right: 6px;
+  border-radius: 2px;
+  vertical-align: middle;
+}
+
+.metrics-chart {
+  position: relative;
+}
+
+.metrics-chart svg {
+  display: block;
+  width: 100%;
+}
+
+.metrics-chart svg text {
+  fill: var(--metrics-text-2);
+  font-size: 12px;
+}
+
+.metrics-tip {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--metrics-grid);
+  border-radius: 6px;
+  background: var(--metrics-surface);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 15%);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.metrics-table summary {
+  margin-top: 8px;
+  color: var(--metrics-text-2);
+  cursor: pointer;
+}
+
+.metrics-table > div {
+  max-height: 240px;
+  overflow: auto;
+}
+
+.metrics-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.metrics-table th,
+.metrics-table td {
+  padding: 2px 8px 2px 0;
+  border-bottom: 1px solid var(--metrics-grid);
+  text-align: left;
+}
