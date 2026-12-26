@@ -23,7 +23,7 @@ const minutesAgo = (m: number) =>
 
 const worker = {
   id: "3bea302e-3578-4949-abc9-8fac448ff9e3",
-  hostname: "worker-1",
+  hostname: "worker-1@server",
   created_at: minutesAgo(60 * 24 * 12),
   updated_at: minutesAgo(0.1),
 };
@@ -46,6 +46,18 @@ export const Healthy: Story = {
         podman_containers: 1,
         podman_volumes: 1,
       },
+    },
+  },
+};
+
+export const Building: Story = {
+  args: {
+    ...Healthy.args,
+    job: {
+      target: "tx16s",
+      release: "v2.12.6",
+      flags: [{ name: "language", value: "FR" }],
+      build_started_at: minutesAgo(1),
     },
   },
 };

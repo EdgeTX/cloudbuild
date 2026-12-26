@@ -11,7 +11,7 @@ import { ColumnsType } from "antd/es/table";
 import { ColumnFilterItem } from "antd/es/table/interface";
 import { MessageInstance } from "antd/es/message/interface";
 import { CodeOutlined, EyeOutlined, FileTextOutlined } from "@ant-design/icons";
-import { JobSelectionAction } from "./JobsTable";
+import { JobSelectionAction } from "../JobDialog";
 
 const STATUS_MAP: Record<JobStatus, string> = {
   "VOID": "Created",

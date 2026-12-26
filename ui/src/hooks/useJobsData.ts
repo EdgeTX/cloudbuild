@@ -29,6 +29,7 @@ interface Job {
   status: JobStatus;
   error_type?: string;
   error?: string;
+  worker?: string;
   build_attempts: number;
   commit_hash: string;
   release: string;
@@ -50,7 +51,8 @@ type JobStatusQuery =
   | "error"
   | "queued"
   | "building"
-  | "in-progress";
+  | "in-progress"
+  | "server-error"; // failed because of a problem on our side
 
 type JobSortQuery =
   | "created_at"

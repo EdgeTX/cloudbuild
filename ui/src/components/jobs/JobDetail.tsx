@@ -1,6 +1,7 @@
 import { Descriptions, Space, Typography } from "antd";
 import { Job } from "@hooks/useJobsData";
 import DateAgo from "@comps/DateAgo";
+import { ERROR_NAMES } from "./errorNames";
 import JobFlags from "@comps/jobs/JobFlags";
 import JobDuration from "@comps/jobs/JobDuration";
 
@@ -44,9 +45,10 @@ function JobDetail({ job }: Props) {
         <Descriptions.Item label="Status" children={job.status} />
         {job.error && (
           <Descriptions.Item label="Error">
-            {job.error}{job.error_type && ` (${job.error_type})`}
+            {job.error_type ? ERROR_NAMES[job.error_type] ?? job.error_type : job.error}
           </Descriptions.Item>
         )}
+        {job.worker && <Descriptions.Item label="Worker" children={job.worker} />}
         <Descriptions.Item label="Attempts" children={job.build_attempts} />
         <Descriptions.Item label="Flags">
           <JobFlags flags={job.flags ?? []} />

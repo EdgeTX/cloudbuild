@@ -111,6 +111,10 @@ var statusLookup = map[string]interface{}{
 	"in-progress": []string{string(WaitingForBuild), string(BuildInProgress)},
 }
 
+// statusServerError stands for builds that failed because of a problem on our
+// side. If the reason isn't known, they are left out.
+const statusServerError = "server-error"
+
 func jobQueryClause(query *JobQuery) func(db *gorm.DB) *gorm.DB {
 	return func(db *gorm.DB) *gorm.DB {
 		if query.Status != "" {
@@ -118,6 +122,9 @@ func jobQueryClause(query *JobQuery) func(db *gorm.DB) *gorm.DB {
 			if ok && status != "" {
 				db = db.Where("status IN (?)", status)
 			}
+		}
+		if query.Status == statusServerError {
+			db = db.Where("status = ? AND error_type <> '' AND error_type NOT IN ?", BuildError, permanentErrors)
 		}
 		if query.Target != "" {
 			targets := strings.Split(query.Target, ",")

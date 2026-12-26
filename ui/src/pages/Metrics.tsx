@@ -1,10 +1,12 @@
-import { ReactNode, useState } from "react";
-import { Alert, Card, Col, Empty, Row, Segmented, Skeleton } from "antd";
+import { useState } from "react";
+import { Card, Col, Row, Segmented } from "antd";
 import Layout from "@comps/Layout";
 import BarChart from "@comps/metrics/BarChart";
 import { count, Format, gigabytes, percent, seconds } from "@comps/metrics/format";
-import LineChart from "@comps/metrics/LineChart";
-import { Range, RANGES, useMetric, useMetricHistory, useMetricStart } from "@hooks/useMetrics";
+import { Lines, Panel } from "@comps/metrics/Panel";
+import { LineDef, quantile, REQUESTS, share } from "@comps/metrics/queries";
+import { ERROR_NAMES } from "@comps/jobs/errorNames";
+import { Range, RANGES, useMetric, useMetricStart } from "@hooks/useMetrics";
 import "@comps/metrics/metrics.css";
 
 const MAX_BARS = 10;
@@ -16,13 +18,6 @@ interface TileDef {
   counter?: string; // where the numbers of the selected period come from
 }
 
-interface LineDef {
-  title: string;
-  sub: string;
-  lines: [name: string, query: string][];
-  format: Format;
-}
-
 interface BarDef {
   title: string;
   unit: string;
@@ -31,9 +26,6 @@ interface BarDef {
   counter?: string; // shows since when we count, if the metric itself only appears later
   names?: (value: string) => string;
 }
-
-const share = (part: string, all: string) =>
-  `100 * (sum(increase(${part}[$range])) or vector(0)) / sum(increase(${all}[$range]))`;
 
 const TILES: TileDef[] = [
   { title: "Downloads", query: "sum(increase(firmware_delivered_total[$range]))", format: count, counter: "firmware_delivered_total" },
@@ -54,19 +46,8 @@ const TILES: TileDef[] = [
   { title: "Firmware stored", query: "max(firmware_bytes)", format: gigabytes },
 ];
 
-const quantile = (q: number, metric: string) =>
-  `histogram_quantile(${q}, sum(increase(${metric}[$step])) by (le))`;
-
 const LINES: LineDef[] = [
-  {
-    title: "Requests and downloads",
-    sub: "per $step",
-    lines: [
-      ["Requests", "sum(increase(build_request_total[$step]))"],
-      ["Downloads", "sum(increase(firmware_delivered_total[$step]))"],
-    ],
-    format: count,
-  },
+  REQUESTS,
   {
     title: "Users",
     sub: "different addresses, estimated",
@@ -154,19 +135,7 @@ const BARS: BarDef[] = [
     metric: 'build_result_total{result!="success"}',
     counter: "build_result_total",
     label: "result",
-    names: names({
-      too_big: "Too big for the radio",
-      compile_error: "Doesn't compile",
-      link_error: "Doesn't link",
-      timeout: "Took too long",
-      source_missing: "Source not found",
-      download: "Download failed",
-      disk_full: "Disk full",
-      out_of_memory: "Out of memory",
-      storage: "Storing failed",
-      internal: "Internal error",
-      other: "Other",
-    }),
+    names: names(ERROR_NAMES),
   },
   {
     title: "Clients",
@@ -225,60 +194,6 @@ function Tile({ title, query, format, counter, range }: TileDef & Props) {
       <div className="metrics-muted">{title}{counter && <Period counter={counter} range={range} />}</div>
       <div className="metrics-value">{data?.length ? format(data[0].value) : "–"}</div>
     </Card>
-  );
-}
-
-interface PanelProps {
-  title: string;
-  sub: ReactNode;
-  legend?: string[];
-  error: Error | null;
-  loading: boolean;
-  empty: boolean;
-  children: () => ReactNode;
-}
-
-function Panel({ title, sub, legend = [], error, loading, empty, children }: PanelProps) {
-  let body: ReactNode;
-  if (error) {
-    body = <Alert type="error" title={error.message} />;
-  } else if (loading) {
-    body = <Skeleton active />;
-  } else if (empty) {
-    body = <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No data in this period" />;
-  } else {
-    body = children();
-  }
-  return (
-    <Card size="small" title={title} style={{ height: "100%" }}>
-      <div className="metrics-legend">
-        <span>{sub}</span>
-        {legend.map((name, i) => (
-          <span key={name}>
-            <span className="metrics-key" style={{ background: `var(--metrics-${i + 1})` }} />
-            {name}
-          </span>
-        ))}
-      </div>
-      {body}
-    </Card>
-  );
-}
-
-function Lines({ title, sub, lines, format, range }: LineDef & Props) {
-  const { data, error, isLoading } = useMetricHistory(lines.map(([, query]) => query), range);
-  const legend = lines.map(([name]) => name);
-  return (
-    <Panel
-      title={title}
-      sub={sub.replace("$step", range.stepLabel)}
-      legend={legend}
-      error={error}
-      loading={isLoading}
-      empty={!data?.series.some((points) => points.size > 0)}
-    >
-      {() => data && <LineChart title={title} names={legend} history={data} format={format} />}
-    </Panel>
   );
 }
 

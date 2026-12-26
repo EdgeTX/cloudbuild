@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { message, Modal, Result, Table, TablePaginationConfig } from "antd";
+import { message, Result, Table, TablePaginationConfig } from "antd";
 import { FilterValue, SorterResult } from "antd/es/table/interface";
 import {
   Job,
@@ -9,14 +9,7 @@ import {
   useJobsData,
 } from "@hooks/useJobsData";
 import { useColumns } from "./useColumns";
-import JobDetail from "@comps/jobs/JobDetail";
-import JobJson from "@comps/jobs/JobJson";
-import JobLogs from "@comps/jobs/JobLogs";
-
-interface JobSelectionAction {
-  job: Job;
-  action: "detail" | "json" | "logs";
-}
+import JobDialog, { JobSelectionAction } from "@comps/jobs/JobDialog";
 
 interface Props {
   style?: React.CSSProperties;
@@ -48,10 +41,6 @@ function JobsTable({ style, status }: Props) {
   const [selectedJob, setSelectedJob] = useState<
     JobSelectionAction | undefined
   >(undefined);
-  const jobModalOpened = selectedJob != undefined;
-  const hideJobModal = () => {
-    setSelectedJob(undefined);
-  };
 
   const [messageApi, contextHolder] = message.useMessage();
   const { columns } = useColumns({ setSelectedJob, messageApi });
@@ -110,23 +99,10 @@ function JobsTable({ style, status }: Props) {
           onChange={handleChange}
           pagination={{ ...paginationOption, size: "medium" }}
         />
-        <Modal
-          open={jobModalOpened}
-          onCancel={hideJobModal}
-          centered
-          width={selectedJob?.action === "logs" ? "90vw" : 800}
-          footer={[]}
-        >
-          {selectedJob?.action === "detail" && (
-            <JobDetail job={selectedJob.job} />
-          )}
-          {selectedJob?.action === "json" && <JobJson job={selectedJob.job} />}
-          {selectedJob?.action === "logs" && <JobLogs job={selectedJob.job} />}
-        </Modal>
+        <JobDialog selection={selectedJob} onClose={() => setSelectedJob(undefined)} />
       </div>
     </>
   );
 }
 
-export type { JobSelectionAction };
 export default JobsTable;
