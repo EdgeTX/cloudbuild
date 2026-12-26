@@ -26,9 +26,10 @@ RUN useradd --create-home --shell /bin/bash rootless
 RUN mkdir -p /home/rootless/src
 WORKDIR /home/rootless/src
 
-USER rootless
 # New volumes get the owner of these folders.
-RUN mkdir -p /home/rootless/data static/firmwares
+RUN install -d -o rootless -g rootless /home/rootless/data static/firmwares
+
+USER rootless
 COPY --from=builder /build/bin/ebuild ./
 COPY --from=builder /build/targets.json ./
 COPY --from=ui-builder /build/static ./static
