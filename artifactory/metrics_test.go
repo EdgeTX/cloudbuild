@@ -86,14 +86,12 @@ func TestBuildMetrics(t *testing.T) {
 		metricValue(t, "build_wait_seconds", nil), duration()
 
 	setColumns(t, waitingJob(t), map[string]any{"updated_at": time.Now().Add(-time.Minute)})
-	task := claimNow(t, art, "w0")
-	require.NotNil(t, task)
+	task := claimJob(t, art, "w0")
 	require.NoError(t, art.FinishBuild(context.Background(), task.JobID, &artifactory.BuildResult{
 		LeaseID: task.LeaseID, Error: "exit status 2", Log: "region `FLASH' overflowed by 8 bytes",
 	}))
 	waitingJob(t)
-	task = claimNow(t, art, "w0")
-	require.NotNil(t, task)
+	task = claimJob(t, art, "w0")
 	firmware := &artifactory.BuildResult{LeaseID: task.LeaseID, Firmware: []byte("edgetx")}
 	require.NoError(t, art.FinishBuild(context.Background(), task.JobID, firmware))
 	require.Error(t, art.FinishBuild(context.Background(), task.JobID, firmware), "counts only once")

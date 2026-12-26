@@ -154,9 +154,9 @@ func TestRouteAccess(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
 	app := &Application{auth: fakeAuth{}}
-	app.addAPIRoutes(router.Group("/api"), &config.CloudbuildOpts{
+	require.NoError(t, app.addAPIRoutes(router.Group("/api"), &config.CloudbuildOpts{
 		AdminHost: "admin.example.org", WorkerHost: "api.internal",
-	})
+	}))
 
 	admin := [][2]string{
 		{"GET", "/api/jobs"},

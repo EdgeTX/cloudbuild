@@ -18,7 +18,19 @@ import (
 
 var errUpload = errors.New("failed to upload")
 
-// claimNow doesn't wait for new jobs for long.
+// claimJob expects that there is a job. It only takes long if the database is
+// slow, as it can be when other tests run at the same time.
+func claimJob(t *testing.T, art *artifactory.Artifactory, worker string) *artifactory.BuildTask {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	task, err := art.ClaimBuild(ctx, worker)
+	require.NoError(t, err)
+	require.NotNil(t, task)
+	return task
+}
+
+// claimNow doesn't wait for new jobs for long. It is for tests without jobs.
 func claimNow(t *testing.T, art *artifactory.Artifactory, worker string) *artifactory.BuildTask {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
@@ -60,11 +72,9 @@ func TestClaimOldestFirst(t *testing.T) {
 	newer, older := waitingJob(t), waitingJob(t)
 	setColumns(t, older, map[string]any{"updated_at": time.Now().Add(-time.Hour)})
 
-	first := claimNow(t, art, "w0")
-	require.NotNil(t, first)
+	first := claimJob(t, art, "w0")
 	assert.Equal(t, older.ID.String(), first.JobID)
-	second := claimNow(t, art, "w1")
-	require.NotNil(t, second)
+	second := claimJob(t, art, "w1")
 	assert.Equal(t, newer.ID.String(), second.JobID)
 	assert.Nil(t, claimNow(t, art, "w2"))
 
@@ -148,8 +158,7 @@ func TestFinishBuildStoresFirmware(t *testing.T) {
 	store.On("Upload", mock.Anything, mock.Anything, mock.Anything).Return(nil)
 	art := newArtifactory(testDB, store)
 	waitingJob(t)
-	task := claimNow(t, art, "w0")
-	require.NotNil(t, task)
+	task := claimJob(t, art, "w0")
 
 	result := &artifactory.BuildResult{
 		LeaseID: task.LeaseID, Firmware: []byte("edgetx"), Log: "all\x00 good",
@@ -178,8 +187,7 @@ func TestFinishBuildWithError(t *testing.T) {
 	store := &MockStorage{}
 	art := newArtifactory(testDB, store)
 	waitingJob(t)
-	task := claimNow(t, art, "w0")
-	require.NotNil(t, task)
+	task := claimJob(t, art, "w0")
 
 	err := art.FinishBuild(context.Background(), task.JobID, &artifactory.BuildResult{LeaseID: task.LeaseID})
 	require.ErrorIs(t, err, artifactory.ErrEmptyResult)
@@ -203,8 +211,7 @@ func TestFinishBuildWhenUploadFails(t *testing.T) {
 	store.On("Upload", mock.Anything, mock.Anything, mock.Anything).Return(errUpload)
 	art := newArtifactory(testDB, store)
 	waitingJob(t)
-	task := claimNow(t, art, "w0")
-	require.NotNil(t, task)
+	task := claimJob(t, art, "w0")
 
 	err := art.FinishBuild(context.Background(), task.JobID, &artifactory.BuildResult{
 		LeaseID: task.LeaseID, Firmware: []byte("edgetx"),
@@ -230,8 +237,7 @@ func TestResultAfterTimeoutIsRefused(t *testing.T) {
 	store := &MockStorage{}
 	art := newArtifactory(testDB, store)
 	model := waitingJob(t)
-	task := claimNow(t, art, "w0")
-	require.NotNil(t, task)
+	task := claimJob(t, art, "w0")
 	repo := artifactory.NewBuildJobsDBRepository(testDB)
 	lost, err := repo.TimeoutBuilds(time.Hour)
 	require.NoError(t, err)
@@ -245,7 +251,7 @@ func TestResultAfterTimeoutIsRefused(t *testing.T) {
 
 	// even if another worker is on it by now
 	setColumns(t, model, map[string]any{"status": artifactory.WaitingForBuild, "build_ended_at": time.Time{}})
-	require.NotNil(t, claimNow(t, art, "w1"))
+	claimJob(t, art, "w1")
 	err = art.FinishBuild(context.Background(), task.JobID, &artifactory.BuildResult{
 		LeaseID: task.LeaseID, Firmware: []byte("late"),
 	})
@@ -260,8 +266,7 @@ func TestRestartedWorkerGivesJobBack(t *testing.T) {
 	waitingJob(t)
 	leases := map[string]bool{}
 	for range artifactory.MaxBuildAttempts {
-		task := claimNow(t, art, "w0")
-		require.NotNil(t, task)
+		task := claimJob(t, art, "w0")
 		leases[task.LeaseID] = true
 		assert.Nil(t, claimNow(t, art, "w1"), "job of another worker")
 	}

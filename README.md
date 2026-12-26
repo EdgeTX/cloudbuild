@@ -230,6 +230,15 @@ authentication, so don't make it public.
 | `firmware_files`, `firmware_bytes` | | stored firmware |
 | `http_request_duration_seconds` | `route` | time to answer a request |
 
+To see them on the "Metrics" page of the dashboard, collect them with Prometheus
+or VictoriaMetrics, and tell the API where this server is:
+
+```env
+EBUILD_METRICS_URL=http://localhost:8428
+```
+
+Only admins can use the page, and only queries get through to the server.
+
 EdgeTX Buddy downloads the firmware as soon as it gets the link, so
 `firmware_delivered_total` is close to the number of downloads.
 

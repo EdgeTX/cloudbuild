@@ -240,7 +240,7 @@ func routeNotFound(c *gin.Context) {
 	)
 }
 
-func (app *Application) addAPIRoutes(rg *gin.RouterGroup, opts *config.CloudbuildOpts) {
+func (app *Application) addAPIRoutes(rg *gin.RouterGroup, opts *config.CloudbuildOpts) error {
 	admin := func(handler gin.HandlerFunc) gin.HandlerFunc {
 		return onHost(opts.AdminHost, BearerAuth(app.auth, auth.RoleAdmin, handler))
 	}
@@ -256,6 +256,7 @@ func (app *Application) addAPIRoutes(rg *gin.RouterGroup, opts *config.Cloudbuil
 	// workers
 	newWorkerAPI(app.artifactory, app.workers).
 		addRoutes(rg.Group("/worker"), app.auth, opts.WorkerHost)
+	return addMetricsRoutes(rg, opts.MetricsURL, admin)
 }
 
 func debugRoutes(method, path, _ string, _ int) {
@@ -287,7 +288,9 @@ func (app *Application) Start(listen string, opts *config.CloudbuildOpts) error 
 	api.Use(func(c *gin.Context) {
 		c.Header("Access-Control-Allow-Origin", "*")
 	})
-	app.addAPIRoutes(api, opts)
+	if err := app.addAPIRoutes(api, opts); err != nil {
+		return err
+	}
 
 	// catch-all route to serve the UI
 	router.NoRoute(func(c *gin.Context) {
