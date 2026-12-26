@@ -4,28 +4,32 @@ import (
 	"fmt"
 	"strings"
 
-	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
 
-// sqlitePrefix is how the address of a SQLite database starts.
-const sqlitePrefix = "file:"
+// filePrefix is how the address of a database starts.
+const filePrefix = "file:"
 
-// IsSQLite tells whether the address is the one of a SQLite file. All others
-// belong to Postgres.
-func IsSQLite(dsn string) bool {
-	return strings.HasPrefix(dsn, sqlitePrefix)
+// filePath returns the name of the database file.
+func filePath(dsn string) (string, error) {
+	path, ok := strings.CutPrefix(dsn, filePrefix)
+	if !ok { // may contain a password, so it isn't shown
+		return "", fmt.Errorf("%w: the address has to be file:[path]", ErrNotSQLite)
+	}
+	path, _, _ = strings.Cut(path, "?")
+	if path == "" {
+		return "", ErrNoSQLiteFile
+	}
+	return path, nil
 }
 
+// New opens the SQLite database file:[path], and creates it if necessary.
 func New(dsn string) (*gorm.DB, error) {
-	if IsSQLite(dsn) {
-		return openSQLite(strings.TrimPrefix(dsn, sqlitePrefix))
-	}
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
+	path, err := filePath(dsn)
 	if err != nil {
-		return nil, fmt.Errorf("failed to connect to the database: %w", err)
+		return nil, err
 	}
-	return db, nil
+	return openSQLite(path)
 }
 
 // Close closes all connections. It is only needed for databases that are not

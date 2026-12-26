@@ -158,7 +158,7 @@ func (sources *Sources) Save() error {
 func (sources *Sources) merge(hour int64, sketch *hyperloglog.Sketch) error {
 	return sources.db.Transaction(func(tx *gorm.DB) error {
 		var rows []SourceSketch
-		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("hour = ?", hour).Find(&rows).Error
+		err := tx.Where("hour = ?", hour).Find(&rows).Error
 		if err != nil {
 			return err
 		}

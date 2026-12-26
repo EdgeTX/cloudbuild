@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/url"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/mattn/go-sqlite3"
@@ -26,10 +25,6 @@ var (
 )
 
 func openSQLite(path string) (*gorm.DB, error) {
-	path, _, _ = strings.Cut(path, "?")
-	if path == "" {
-		return nil, ErrNoSQLiteFile
-	}
 	if err := createPrivate(path); err != nil {
 		return nil, fmt.Errorf("failed to create the database: %w", err)
 	}
@@ -42,7 +37,7 @@ func openSQLite(path string) (*gorm.DB, error) {
 		// Transactions wait for each other when they start, not when they write.
 		"_txlock": {"immediate"},
 	}
-	dsn := sqlitePrefix + (&url.URL{Path: path}).EscapedPath() + "?" + options.Encode()
+	dsn := filePrefix + (&url.URL{Path: path}).EscapedPath() + "?" + options.Encode()
 	db, err := gorm.Open(sqlite.New(sqlite.Config{DriverName: sqliteDriver, DSN: dsn}), &gorm.Config{})
 	if err != nil {
 		return nil, fmt.Errorf("failed to open the database: %w", err)

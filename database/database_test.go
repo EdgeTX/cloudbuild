@@ -36,20 +36,10 @@ func migrated(t *testing.T, dsn string) *gorm.DB {
 	return open(t, dsn)
 }
 
-// sourceDSN is a new SQLite database, or the one in EBUILD_TEST_POSTGRES_DSN.
-func sourceDSN(t *testing.T) string {
-	t.Helper()
-	if dsn := os.Getenv("EBUILD_TEST_POSTGRES_DSN"); dsn != "" {
-		require.NoError(t, database.DropSchema(dsn))
-		return dsn
-	}
-	return newDSN(t, "source.db")
-}
-
 func fill(t *testing.T, db *gorm.DB) {
 	t.Helper()
 	now := time.Now().In(time.FixedZone("", 3600)).Truncate(time.Microsecond)
-	for i := range 120 { // more than one batch
+	for i := range 120 {
 		job := artifactory.BuildJobModel{
 			Status:         artifactory.BuildSuccess,
 			CommitRef:      "v2.12.0",
@@ -68,49 +58,6 @@ func fill(t *testing.T, db *gorm.DB) {
 	require.NoError(t, db.Create(&processor.WorkerModel{
 		Hostname: "w0", Diagnostics: datatypes.JSON(`{"b":1,"a":[2]}`),
 	}).Error)
-}
-
-func TestCopy(t *testing.T) {
-	from, to := sourceDSN(t), newDSN(t, "target.db")
-	source := migrated(t, from)
-	fill(t, source)
-
-	tables, err := database.Copy(from, to)
-	require.NoError(t, err)
-	rows := map[string]int{}
-	for _, table := range tables {
-		rows[table.Table] = table.Rows
-	}
-	assert.Equal(t, map[string]int{
-		"build_jobs": 120, "artifacts": 120, "audit_logs": 240, "auth_tokens": 2, "workers": 1,
-	}, rows)
-
-	target := open(t, to)
-	var want, got artifactory.BuildJobModel
-	require.NoError(t, source.Preload("Artifacts").Order("build_started_at DESC").First(&want).Error)
-	require.NoError(t, target.Preload("Artifacts").Order("build_started_at DESC").First(&got).Error)
-	assert.Equal(t, want.ID, got.ID)
-	assert.True(t, want.BuildStartedAt.Equal(got.BuildStartedAt))
-	assert.True(t, want.UpdatedAt.Equal(got.UpdatedAt))
-	assert.JSONEq(t, want.Flags.String(), got.Flags.String())
-	assert.Equal(t, want.Artifacts[0].ID, got.Artifacts[0].ID)
-
-	_, err = database.Copy(from, to)
-	require.ErrorIs(t, err, database.ErrTargetNotEmpty)
-}
-
-func TestFailedCopyLeavesTargetEmpty(t *testing.T) {
-	from, to := newDSN(t, "source.db"), newDSN(t, "target.db")
-	fill(t, migrated(t, from))
-	target := migrated(t, to)
-	// found after the jobs have been copied already
-	require.NoError(t, target.Create(&auth.AuthToken{AccessKey: "other"}).Error)
-
-	_, err := database.Copy(from, to)
-	require.ErrorIs(t, err, database.ErrTargetNotEmpty)
-	var count int64
-	require.NoError(t, target.Model(&artifactory.BuildJobModel{}).Count(&count).Error)
-	assert.Zero(t, count)
 }
 
 func TestSecondMigrationChangesNothing(t *testing.T) {
@@ -176,7 +123,14 @@ func TestBackup(t *testing.T) {
 
 func TestBackupErrors(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "backup.db")
-	require.ErrorIs(t, database.Backup(context.Background(), "host=db", file), database.ErrNotSQLite)
+	for dsn, want := range map[string]error{
+		"host=db password=psw": database.ErrNotSQLite, "": database.ErrNotSQLite, "file:": database.ErrNoSQLiteFile,
+	} {
+		require.ErrorIs(t, database.Backup(context.Background(), dsn, file), want)
+		err := database.Migrate(dsn)
+		require.ErrorIs(t, err, want)
+		assert.NotContains(t, err.Error(), "psw")
+	}
 	missing := newDSN(t, "missing.db")
 	require.ErrorIs(t, database.Backup(context.Background(), missing, file), os.ErrNotExist)
 	assert.NoFileExists(t, file)

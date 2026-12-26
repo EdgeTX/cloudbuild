@@ -77,10 +77,10 @@ func (repository *BuildJobsDBRepository) DeleteExpired(
 ) ([]BuildJobModel, error) {
 	var jobs []BuildJobModel
 	err := repository.db.Transaction(func(tx *gorm.DB) error {
-		// The lock keeps a failed job from being restarted meanwhile.
+		// A failed job can't be restarted meanwhile, as only one transaction
+		// runs at a time.
 		err := tx.
 			Scopes(expired(policy, now)).
-			Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
 			Preload("Artifacts").
 			Order("created_at").
 			Limit(limit).

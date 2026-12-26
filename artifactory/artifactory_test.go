@@ -262,19 +262,14 @@ func TestGetBuildWhenBuildIsInError(t *testing.T) {
 	}
 }
 
-// runTests uses a new SQLite database, or the Postgres database given with
-// EBUILD_TEST_POSTGRES_DSN. All data in the latter is deleted.
 func runTests(m *testing.M) int {
-	testCfg.DatabaseDSN = os.Getenv("EBUILD_TEST_POSTGRES_DSN")
-	if testCfg.DatabaseDSN == "" {
-		dir, err := os.MkdirTemp("", "artifactory-test")
-		if err != nil {
-			fmt.Println("failed to create folder:", err)
-			return 1
-		}
-		defer os.RemoveAll(dir)
-		testCfg.DatabaseDSN = "file:" + filepath.Join(dir, "test.db")
+	dir, err := os.MkdirTemp("", "artifactory-test")
+	if err != nil {
+		fmt.Println("failed to create folder:", err)
+		return 1
 	}
+	defer os.RemoveAll(dir)
+	testCfg.DatabaseDSN = "file:" + filepath.Join(dir, "test.db")
 	db, err := setupTestDB(testCfg)
 	if err != nil {
 		fmt.Println("failed to setup test DB:", err)

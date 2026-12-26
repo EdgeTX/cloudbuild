@@ -27,6 +27,8 @@ RUN mkdir -p /home/rootless/src
 WORKDIR /home/rootless/src
 
 USER rootless
+# New volumes get the owner of these folders.
+RUN mkdir -p /home/rootless/data static/firmwares
 COPY --from=builder /build/bin/ebuild ./
 COPY --from=builder /build/targets.json ./
 COPY --from=ui-builder /build/static ./static

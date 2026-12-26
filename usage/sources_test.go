@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -22,10 +21,6 @@ const day = 24 * time.Hour
 func openDB(t *testing.T) (*gorm.DB, string) {
 	t.Helper()
 	dsn := "file:" + filepath.Join(t.TempDir(), "test.db")
-	if postgres := os.Getenv("EBUILD_TEST_POSTGRES_DSN"); postgres != "" {
-		dsn = postgres
-		require.NoError(t, database.DropSchema(dsn))
-	}
 	require.NoError(t, database.Migrate(dsn))
 	return connect(t, dsn), dsn
 }
