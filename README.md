@@ -220,7 +220,8 @@ authentication, so don't make it public.
 | `firmware_delivered_total` | `release`, `target` | answers with a download link |
 | `build_request_option_total` | `option`, `value` | chosen options, like the language |
 | `build_request_country_total` | `country` | needs `platform: cloudflare` in `config.yaml` |
-| `build_request_client_total` | `client` | `buddy`, `browser` or `other` |
+| `build_request_client_total` | `client` | `buddy`, `companion`, `browser` or `other` |
+| `build_request_os_total` | `os` | `windows`, `macos`, `linux`, `android`, `ios`, `chromeos` or `unknown` |
 | `build_request_rejected_total` | `reason` | requests for something that can't be built |
 | `build_request_sources` | `window` | different addresses in the last `24h`, `7d` and `30d` |
 | `build_result_total` | `release`, `target`, `result` | `success`, or why the build failed |

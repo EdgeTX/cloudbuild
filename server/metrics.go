@@ -77,6 +77,13 @@ var (
 		},
 		[]string{"client"},
 	)
+	metricBuildRequestOS = prometheus.NewCounterVec(
+		prometheus.CounterOpts{
+			Name: "build_request_os_total",
+			Help: "Requests for a firmware by the operating system of the user.",
+		},
+		[]string{"os"},
+	)
 	metricBuildRequestRejected = prometheus.NewCounterVec(
 		prometheus.CounterOpts{
 			Name: "build_request_rejected_total",
@@ -164,10 +171,38 @@ func requestClient(c *gin.Context) string {
 			return "buddy"
 		}
 	}
-	if strings.HasPrefix(c.Request.UserAgent(), "Mozilla/5.0 (") {
+	switch agent := c.Request.UserAgent(); {
+	// Companion doesn't set a name yet, and this is what Qt sends then.
+	// Browsers always add details.
+	case agent == "Mozilla/5.0", strings.HasPrefix(agent, "EdgeTX-Companion/"):
+		return "companion"
+	case strings.HasPrefix(agent, "Mozilla/5.0 ("):
 		return "browser"
 	}
 	return "other"
+}
+
+// Parts of the user agent by operating system. The first match counts, as Android
+// also mentions Linux, and iPhones Mac OS X. iPads mostly claim to be a Mac.
+var systems = []struct{ part, name string }{
+	{"Windows", "windows"},
+	{"Android", "android"},
+	{"iPhone", "ios"},
+	{"iPad", "ios"},
+	{"Macintosh", "macos"},
+	{"macOS", "macos"},
+	{"CrOS", "chromeos"},
+	{"Linux", "linux"},
+}
+
+func requestOS(c *gin.Context) string {
+	agent := c.Request.UserAgent()
+	for _, system := range systems {
+		if strings.Contains(agent, system.part) {
+			return system.name
+		}
+	}
+	return unknown
 }
 
 // countRejected counts a request with an error from bindBuildRequest.
@@ -197,6 +232,7 @@ func (app *Application) countRequest(
 	}
 	metricBuildRequestCountry.WithLabelValues(requestCountry(c, app.behindCloudflare)).Inc()
 	metricBuildRequestClient.WithLabelValues(requestClient(c)).Inc()
+	metricBuildRequestOS.WithLabelValues(requestOS(c)).Inc()
 	if app.sources != nil {
 		app.sources.Add(c.ClientIP())
 	}
