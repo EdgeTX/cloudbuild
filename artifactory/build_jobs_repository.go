@@ -28,7 +28,7 @@ type BuildJobsRepository interface {
 	ReservePendingBuild(worker string) (*BuildJobModel, error)
 	ReleaseBuilds(worker string) error
 	FinishBuild(id uuid.UUID, leaseID, buildLog string, artifact *ArtifactModel) error
-	TimeoutBuilds(timeout time.Duration) error
+	TimeoutBuilds(timeout time.Duration) (int64, error)
 	UpdateMetrics(queued, building, failed prometheus.Gauge)
 	ListExpired(policy *RetentionPolicy, now time.Time) ([]BuildJobModel, error)
 	DeleteExpired(policy *RetentionPolicy, now time.Time, limit int) ([]BuildJobModel, error)
@@ -177,10 +177,12 @@ func attemptEnded(status BuildStatus) map[string]any {
 }
 
 // TimeoutBuilds gives up on jobs whose worker hasn't reported a result in time.
-func (repository *BuildJobsDBRepository) TimeoutBuilds(timeout time.Duration) error {
-	return repository.db.Model(&BuildJobModel{}).
+// It returns their number.
+func (repository *BuildJobsDBRepository) TimeoutBuilds(timeout time.Duration) (int64, error) {
+	res := repository.db.Model(&BuildJobModel{}).
 		Where("status = ? AND build_started_at < ?", BuildInProgress, time.Now().Add(-timeout)).
-		Updates(attemptEnded(BuildError)).Error
+		Updates(attemptEnded(BuildError))
+	return res.RowsAffected, res.Error
 }
 
 // ReservePendingBuild assigns the job that has been waiting longest to the
@@ -201,6 +203,7 @@ func (repository *BuildJobsDBRepository) ReservePendingBuild(worker string) (*Bu
 			return err
 		}
 		job := &jobs[0]
+		job.Waited = now.Sub(job.UpdatedAt)
 		job.Status = BuildInProgress
 		job.Worker = worker
 		job.LeaseID = uuid.NewV4().String()
@@ -306,4 +309,14 @@ func (repository *BuildJobsDBRepository) UpdateMetrics(
 	updateMetricsByStatus(repository.db, queued, WaitingForBuild)
 	updateMetricsByStatus(repository.db, building, BuildInProgress)
 	updateMetricsByStatus(repository.db, failed, BuildError)
+
+	var files struct{ Count, Size int64 }
+	err := repository.db.Model(&ArtifactModel{}).
+		Select("COUNT(*) AS count, COALESCE(SUM(size), 0) AS size").Scan(&files).Error
+	if err != nil {
+		log.Errorf("failed to query: %s", err)
+		return
+	}
+	metricFirmwareFiles.Set(float64(files.Count))
+	metricFirmwareBytes.Set(float64(files.Size))
 }

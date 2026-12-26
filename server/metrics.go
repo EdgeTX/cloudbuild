@@ -1,11 +1,25 @@
 package server
 
 import (
+	"errors"
+	"net/url"
+	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
+	"github.com/edgetx/cloudbuild/artifactory"
 	"github.com/gin-gonic/gin"
 	"github.com/prometheus/client_golang/prometheus"
+)
+
+const (
+	buddyHost     = "buddy.edgetx.org"
+	countryHeader = "CF-IPCountry"
+	unknown       = "unknown"
+
+	labelRelease = "release"
+	labelTarget  = "target"
 )
 
 var (
@@ -28,19 +42,62 @@ var (
 		Help: "Total size of response bodies.",
 	})
 
-	durationBuckets        = []float64{10, 50, 200, 500}
-	metricsRequestDuration = prometheus.NewHistogram(prometheus.HistogramOpts{
-		Name:    "http_request_duration",
-		Help:    "Request processing duration.",
-		Buckets: durationBuckets,
-	})
+	metricRequestDuration = prometheus.NewHistogramVec(prometheus.HistogramOpts{
+		Name:    "http_request_duration_seconds",
+		Help:    "Time to answer a request. Workers waiting for a job are not included.",
+		Buckets: []float64{.001, .0025, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10},
+	}, []string{"route"})
+
 	// Firmware metrics.
 	metricBuildRequestTotal = prometheus.NewCounterVec(
 		prometheus.CounterOpts{
 			Name: "build_request_total",
-			Help: "Total number of build requests.",
+			Help: "Requests for a firmware, by what they led to.",
 		},
-		[]string{"release", "target"},
+		[]string{labelRelease, labelTarget, "outcome"},
+	)
+	metricBuildRequestOption = prometheus.NewCounterVec(
+		prometheus.CounterOpts{
+			Name: "build_request_option_total",
+			Help: "Options chosen in requests for a firmware.",
+		},
+		[]string{"option", "value"},
+	)
+	metricBuildRequestCountry = prometheus.NewCounterVec(
+		prometheus.CounterOpts{
+			Name: "build_request_country_total",
+			Help: "Requests for a firmware by country, as reported by Cloudflare.",
+		},
+		[]string{"country"},
+	)
+	metricBuildRequestClient = prometheus.NewCounterVec(
+		prometheus.CounterOpts{
+			Name: "build_request_client_total",
+			Help: "Requests for a firmware by the program that sent them.",
+		},
+		[]string{"client"},
+	)
+	metricBuildRequestRejected = prometheus.NewCounterVec(
+		prometheus.CounterOpts{
+			Name: "build_request_rejected_total",
+			Help: "Requests for something that can't be built.",
+		},
+		[]string{"reason"},
+	)
+	metricBuildRequestSources = prometheus.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Name: "build_request_sources",
+			Help: "Estimated number of different addresses that requested a firmware.",
+		},
+		[]string{"window"},
+	)
+	// Clients stop asking once they get the link, and download the firmware.
+	metricFirmwareDelivered = prometheus.NewCounterVec(
+		prometheus.CounterOpts{
+			Name: "firmware_delivered_total",
+			Help: "Answers with a download link, which is close to the number of downloads.",
+		},
+		[]string{labelRelease, labelTarget},
 	)
 	metricBuildRequestQueued = prometheus.NewGauge(
 		prometheus.GaugeOpts{
@@ -61,6 +118,8 @@ var (
 		},
 	)
 )
+
+var countryCode = regexp.MustCompile(`^[A-Z0-9]{2}$`)
 
 func GinMetrics(c *gin.Context) {
 	startTime := time.Now()
@@ -83,8 +142,74 @@ func ginMetricsHandle(c *gin.Context, start time.Time) {
 		metricResponseBody.Add(float64(w.Size()))
 	}
 
-	latency := float64(time.Since(start).Milliseconds())
-	metricsRequestDuration.Observe(latency)
+	// A claim waits for a job on purpose.
+	if route := c.FullPath(); route != "" && route != claimRoute {
+		metricRequestDuration.WithLabelValues(r.Method + " " + route).Observe(time.Since(start).Seconds())
+	}
+}
+
+// requestCountry returns the country that Cloudflare adds to requests. Without
+// Cloudflare in front, clients could send anything.
+func requestCountry(c *gin.Context, behindCloudflare bool) string {
+	country := c.GetHeader(countryHeader)
+	if !behindCloudflare || !countryCode.MatchString(country) {
+		return unknown
+	}
+	return country
+}
+
+func requestClient(c *gin.Context) string {
+	for _, header := range []string{"Origin", "Referer"} {
+		if u, err := url.Parse(c.GetHeader(header)); err == nil && u.Hostname() == buddyHost {
+			return "buddy"
+		}
+	}
+	if strings.HasPrefix(c.Request.UserAgent(), "Mozilla/5.0 (") {
+		return "browser"
+	}
+	return "other"
+}
+
+// countRejected counts a request with an error from bindBuildRequest.
+func countRejected(err error) {
+	reason := "invalid"
+	switch {
+	case errors.Is(err, artifactory.ErrReleaseNotSupported):
+		reason = labelRelease
+	case errors.Is(err, artifactory.ErrTargetNotSupported):
+		reason = labelTarget
+	case errors.Is(err, artifactory.ErrOptionFlagNotSupported):
+		reason = "option"
+	case errors.Is(err, artifactory.ErrOptionFlagNotSupportedByRelease):
+		reason = "option_in_release"
+	}
+	metricBuildRequestRejected.WithLabelValues(reason).Inc()
+}
+
+// countRequest counts a valid request. All labels come from targets.json or a
+// short list, so clients can't create any number of series.
+func (app *Application) countRequest(
+	c *gin.Context, req *artifactory.BuildRequest, job *artifactory.BuildJobDto,
+) {
+	metricBuildRequestTotal.WithLabelValues(req.Release, req.Target, string(job.Outcome)).Inc()
+	for _, flag := range req.Flags {
+		metricBuildRequestOption.WithLabelValues(flag.Name, flag.Value).Inc()
+	}
+	metricBuildRequestCountry.WithLabelValues(requestCountry(c, app.behindCloudflare)).Inc()
+	metricBuildRequestClient.WithLabelValues(requestClient(c)).Inc()
+	if app.sources != nil {
+		app.sources.Add(c.ClientIP())
+	}
+}
+
+func countDelivery(req *artifactory.BuildRequest, job *artifactory.BuildJobDto) {
+	if job.Status == artifactory.BuildSuccess {
+		metricFirmwareDelivered.WithLabelValues(req.Release, req.Target).Inc()
+	}
+}
+
+func setSources(window string, count uint64) {
+	metricBuildRequestSources.WithLabelValues(window).Set(float64(count))
 }
 
 func RegisterMetrics() *prometheus.Registry {
@@ -93,11 +218,18 @@ func RegisterMetrics() *prometheus.Registry {
 		metricRequestTotal,
 		metricRequestBody,
 		metricResponseBody,
-		metricsRequestDuration,
+		metricRequestDuration,
 		metricBuildRequestTotal,
+		metricBuildRequestOption,
+		metricBuildRequestCountry,
+		metricBuildRequestClient,
+		metricBuildRequestRejected,
+		metricBuildRequestSources,
+		metricFirmwareDelivered,
 		metricBuildRequestQueued,
 		metricBuildRequestBuilding,
 		metricBuildRequestFailed,
 	)
+	r.MustRegister(artifactory.Collectors()...)
 	return r
 }

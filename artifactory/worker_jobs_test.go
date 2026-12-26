@@ -233,16 +233,20 @@ func TestResultAfterTimeoutIsRefused(t *testing.T) {
 	task := claimNow(t, art, "w0")
 	require.NotNil(t, task)
 	repo := artifactory.NewBuildJobsDBRepository(testDB)
-	require.NoError(t, repo.TimeoutBuilds(time.Hour))
+	lost, err := repo.TimeoutBuilds(time.Hour)
+	require.NoError(t, err)
+	assert.Zero(t, lost)
 	assert.Equal(t, artifactory.BuildInProgress, loadJob(t, task.JobID).Status)
 	setColumns(t, model, map[string]any{"build_started_at": time.Now().Add(-2 * time.Hour)})
-	require.NoError(t, repo.TimeoutBuilds(time.Hour))
+	lost, err = repo.TimeoutBuilds(time.Hour)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), lost)
 	assert.Equal(t, artifactory.BuildError, loadJob(t, task.JobID).Status)
 
 	// even if another worker is on it by now
 	setColumns(t, model, map[string]any{"status": artifactory.WaitingForBuild, "build_ended_at": time.Time{}})
 	require.NotNil(t, claimNow(t, art, "w1"))
-	err := art.FinishBuild(context.Background(), task.JobID, &artifactory.BuildResult{
+	err = art.FinishBuild(context.Background(), task.JobID, &artifactory.BuildResult{
 		LeaseID: task.LeaseID, Firmware: []byte("late"),
 	})
 	require.ErrorIs(t, err, artifactory.ErrLeaseLost)

@@ -18,6 +18,8 @@ const (
 	// Proxies usually give up on requests after 60 seconds or more.
 	claimTimeout = 25 * time.Second
 
+	claimRoute = "/api/worker/claim"
+
 	maxWorkerRequestSize = 1 << 20
 	// Firmware is sent as base64, which is a third larger.
 	maxResultSize = 100 << 20

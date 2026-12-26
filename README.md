@@ -209,6 +209,44 @@ EBUILD_ADMIN_HOST=dashboard.example.org
 EBUILD_WORKER_HOST=api.internal
 ```
 
+## Metrics
+
+The API serves metrics for Prometheus at `/metrics`. This path has no
+authentication, so don't make it public.
+
+| Metric | Labels | Meaning |
+| --- | --- | --- |
+| `build_request_total` | `release`, `target`, `outcome` | requests: `ready` (already built), `new`, `pending`, `retry` or `failed` |
+| `firmware_delivered_total` | `release`, `target` | answers with a download link |
+| `build_request_option_total` | `option`, `value` | chosen options, like the language |
+| `build_request_country_total` | `country` | needs `platform: cloudflare` in `config.yaml` |
+| `build_request_client_total` | `client` | `buddy`, `browser` or `other` |
+| `build_request_rejected_total` | `reason` | requests for something that can't be built |
+| `build_request_sources` | `window` | different addresses in the last `24h`, `7d` and `30d` |
+| `build_result_total` | `release`, `target`, `result` | `success`, or why the build failed |
+| `build_wait_seconds` | | time until a build starts |
+| `build_duration_seconds` | `version` | duration of successful builds |
+| `build_lost_total` | | builds given up because the worker is gone |
+| `firmware_files`, `firmware_bytes` | | stored firmware |
+| `http_request_duration_seconds` | `route` | time to answer a request |
+
+EdgeTX Buddy downloads the firmware as soon as it gets the link, so
+`firmware_delivered_total` is close to the number of downloads.
+
+The number of different addresses is an estimate (HyperLogLog, about 1% off).
+Neither the metrics nor the data stored for them contain any addresses. IPv6
+addresses count once per /64 network.
+
+A build fails for one of these reasons:
+
+- `too_big`, `compile_error`, `link_error`: the firmware can't be built with
+  these options.
+- `source_missing`: a repository or commit was not found. With a local Git
+  mirror, it is often a new submodule that has to be added to the mirror.
+- `download`, `disk_full`, `out_of_memory`, `timeout`, `storage`, `internal`:
+  a problem of the server or the network.
+- `other`: see the log of the build.
+
 ## Using a local Git mirror
 
 To speed up builds, it is possible to use a local mirror by changing
