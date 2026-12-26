@@ -4,7 +4,7 @@ import Layout from "@comps/Layout";
 import BarChart from "@comps/metrics/BarChart";
 import { count, Format, gigabytes, percent, seconds } from "@comps/metrics/format";
 import { Lines, Panel } from "@comps/metrics/Panel";
-import { LineDef, quantile, REQUESTS, share } from "@comps/metrics/queries";
+import { LineDef, quantile, REQUESTS, share, waited } from "@comps/metrics/queries";
 import { ERROR_NAMES } from "@comps/jobs/errorNames";
 import { Range, RANGES, useMetric, useMetricStart } from "@hooks/useMetrics";
 import "@comps/metrics/metrics.css";
@@ -77,13 +77,23 @@ const LINES: LineDef[] = [
     format: seconds,
   },
   {
-    title: "Waiting time",
-    sub: "until a build starts",
+    title: "Busiest moment",
+    sub: "builds at the same time, per $step",
     lines: [
-      ["Median", quantile(0.5, "build_wait_seconds_bucket")],
-      ["Slowest 5%", quantile(0.95, "build_wait_seconds_bucket")],
+      ["Running", "max(max_over_time(build_request_building[$step]))"],
+      ["Waiting", "max(max_over_time(build_request_queued[$step]))"],
     ],
-    format: seconds,
+    format: count,
+  },
+  {
+    title: "Builds that had to wait",
+    sub: "for a free worker, per $step",
+    lines: [
+      ["More than 5 s", waited(5)],
+      ["More than 1 min", waited(60)],
+      ["More than 5 min", waited(300)],
+    ],
+    format: count,
   },
   {
     title: "Answer time",
