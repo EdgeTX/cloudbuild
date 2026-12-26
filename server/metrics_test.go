@@ -86,7 +86,7 @@ func TestRequestMetrics(t *testing.T) {
 		Flags: []artifactory.OptionFlag{{Name: "language", Value: "XX"}},
 	}
 	job := &artifactory.BuildJobDto{Status: artifactory.WaitingForBuild, Outcome: artifactory.OutcomeNew}
-	c := requestContext(map[string]string{countryHeader: "NZ"})
+	c := requestContext(map[string]string{countryHeader: "NZ", "User-Agent": "EdgeTX-Companion/3.0.0 (Linux)"})
 	app.countRequest(c, req, job)
 	countDelivery(req, job)
 	assert.NotContains(t, scrape(t), "firmware_delivered_total{", "there is no link yet")
@@ -102,6 +102,8 @@ func TestRequestMetrics(t *testing.T) {
 		`build_request_total{outcome="ready",release="v9.9.9",target="testradio"} 1`,
 		`build_request_option_total{option="language",value="XX"} 2`,
 		`build_request_country_total{country="NZ"} 2`,
+		`build_request_client_total{client="companion"} 2`,
+		`build_request_os_total{os="linux"} 2`,
 		`firmware_delivered_total{release="v9.9.9",target="testradio"} 1`,
 		`build_request_rejected_total{reason="target"} 1`,
 		`build_request_rejected_total{reason="invalid"} 1`,
