@@ -13,14 +13,14 @@ import (
 
 const backupInterval = 24 * time.Hour
 
-// Backup writes a copy of a SQLite database that is in use to a file. The file
+// Backup writes a copy of a database that is in use to a file. The file
 // is only replaced once the new copy is complete and checked.
 func Backup(ctx context.Context, dsn, path string) error {
-	if !IsSQLite(dsn) {
-		return ErrNotSQLite
+	source, err := filePath(dsn)
+	if err != nil {
+		return err
 	}
 	// Don't create an empty database, and then a backup of it.
-	source, _, _ := strings.Cut(strings.TrimPrefix(dsn, sqlitePrefix), "?")
 	if _, err := os.Stat(source); err != nil {
 		return err
 	}

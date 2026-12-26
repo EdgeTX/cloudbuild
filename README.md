@@ -62,24 +62,12 @@ docker compose build api
 
 ### Run the containers
 
-#### On the very first start, or after a database schema change
+#### On the very first start
 
-Start the database first:
-
-```shell
-docker compose up -d db
-```
-
-Then start the API:
+Start the API, which also creates the database:
 
 ```shell
 docker compose up -d api
-```
-
-And setup the database schema with:
-
-```shell
-docker exec -it cloudbuild-api-1 ./ebuild db migrate
 ```
 
 Workers only talk to the API, and need a token for that:
@@ -145,9 +133,10 @@ docker exec -it cloudbuild-api-1 ./ebuild auth remove [Access Key]
 token [Access Key] removed
 ```
 
-## Using SQLite instead of Postgres
+## Database
 
-As only the API uses the database, a file is enough for it:
+Only the API uses the database, which is a SQLite file. New columns and tables
+are added when the API starts:
 
 ```env
 EBUILD_DATABASE_DSN=file:/var/lib/cloudbuild/cloudbuild.db
@@ -156,7 +145,7 @@ EBUILD_DATABASE_BACKUP=/var/backups/cloudbuild/cloudbuild.db
 ```
 
 The folder has to exist and be writable, because SQLite creates more files next
-to the database. All other values of `EBUILD_DATABASE_DSN` are for Postgres.
+to the database.
 
 Other programs on the same system can use the database at the same time, but not
 through a network share or a folder shared with a virtual machine: SQLite's
@@ -164,15 +153,19 @@ locks don't work there. Use the backup file for these cases, and don't copy the
 database file itself while it is in use. `./ebuild db backup [file]` writes a
 backup at any time.
 
-To move from Postgres to SQLite, all workers have to use the API already (see
+### Moving from Postgres
+
+Postgres is not supported any more. Commit `465ab20` is the last version that can
+copy a Postgres database to SQLite. All workers have to use the API already (see
 below). Then:
 
-1. Stop the API, so that nothing changes meanwhile.
-2. Run `./ebuild db migrate`, and then
+1. Check out this commit and build it.
+2. Stop the API, so that nothing changes meanwhile.
+3. Run `./ebuild db migrate`, and then
    `./ebuild db copy file:/var/lib/cloudbuild/cloudbuild.db`, both still with the
    Postgres settings. This compares every row, and leaves the new database empty
    if anything is wrong. Postgres is only read from.
-3. Change `EBUILD_DATABASE_DSN` and start the API.
+4. Change `EBUILD_DATABASE_DSN` and start the API in the current version.
 
 ## Workers
 

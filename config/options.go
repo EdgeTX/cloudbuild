@@ -84,8 +84,7 @@ type CloudbuildOpts struct {
 	MetricsURL      string   `mapstructure:"metrics-url"`
 
 	// Database options:
-	DatabaseDSN  string `mapstructure:"database-dsn"`
-	DatabaseHost string `mapstructure:"database-host"`
+	DatabaseDSN string `mapstructure:"database-dsn"`
 	// DatabaseBackup is a file that gets a copy of the SQLite database daily.
 	DatabaseBackup string `mapstructure:"database-backup"`
 
@@ -153,9 +152,7 @@ func (o *CloudbuildOpts) BindCliOpts(c *cobra.Command) {
 func (o *CloudbuildOpts) BindDBOpts(c *cobra.Command) {
 	c.PersistentFlags().StringVar(
 		&o.DatabaseDSN, "database-dsn", o.DatabaseDSN,
-		"Database: file:[path] for SQLite, otherwise a Postgres DSN")
-	c.PersistentFlags().StringVar(
-		&o.DatabaseHost, "database-host", o.DatabaseHost, "Database host")
+		"SQLite database: file:[path]")
 }
 
 func (o *CloudbuildOpts) BindStorageOpts(c *cobra.Command) {

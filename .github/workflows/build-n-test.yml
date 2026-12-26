@@ -31,22 +31,6 @@ jobs:
     runs-on: ubuntu-22.04
     env:
       EBUILD_LOG_LEVEL: "debug"
-      POSTGRES_DSN: "host=localhost user=edgetx password=psw dbname=cloudbuild port=5432 sslmode=disable"
-
-    services:
-      postgres:
-        image: postgres:13.3
-        env:
-          POSTGRES_USER: edgetx
-          POSTGRES_DB: cloudbuild
-          POSTGRES_PASSWORD: psw
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
 
     steps:
       - name: Check out code into the Go module directory
@@ -65,9 +49,6 @@ jobs:
 
       - name: Test
         run: make test
-
-      - name: Test with Postgres
-        run: make test-postgres
 
   test-frontend:
     name: Test frontend

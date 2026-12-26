@@ -199,7 +199,6 @@ func (repository *BuildJobsDBRepository) ReservePendingBuild(worker string) (*Bu
 			// set when the job was created or restarted
 			Order("updated_at").
 			Limit(1).
-			Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
 			Find(&jobs).Error
 		if err != nil || len(jobs) == 0 {
 			return err
