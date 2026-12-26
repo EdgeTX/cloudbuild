@@ -9,8 +9,6 @@ interface WorkerDiagnostics {
   collected_at: string;
   started_at: string;
   jobs_processed: number;
-  disk_total_bytes: number;
-  disk_free_bytes: number;
   tmp_bytes: number;
   source_dirs: number;
   podman_storage_bytes: number;

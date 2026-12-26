@@ -11,13 +11,12 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	log "github.com/sirupsen/logrus"
 )
 
-// DiagnosticsInterval is how often disk usage is measured. Walking the
+// DiagnosticsInterval is how often the used space is measured. Walking the
 // podman storage is not free, so this is much slower than the heartbeat.
 const DiagnosticsInterval = 5 * time.Minute
 
@@ -26,18 +25,15 @@ const DiagnosticsInterval = 5 * time.Minute
 const diagnosticsCommandTimeout = time.Minute
 
 // Diagnostics is a snapshot of a worker's resource usage, reported with the
-// heartbeat and shown on the admin dashboard. It is meant to find out what
-// accumulates on the worker disk over time.
+// heartbeat and shown on the admin dashboard. It is meant to find out what a
+// worker leaves behind over time. The disk itself is better watched with metrics
+// of the server, as workers can share it.
 type Diagnostics struct {
 	CollectedAt time.Time `json:"collected_at"`
 	// StartedAt is when the worker process started.
 	StartedAt time.Time `json:"started_at"`
 	// JobsProcessed counts jobs run since StartedAt.
 	JobsProcessed int64 `json:"jobs_processed"`
-
-	// Filesystem holding the worker container (i.e. the VM disk).
-	DiskTotalBytes uint64 `json:"disk_total_bytes"`
-	DiskFreeBytes  uint64 `json:"disk_free_bytes"`
 
 	// Space used by known locations inside the worker container.
 	TmpBytes           int64 `json:"tmp_bytes"`
@@ -105,15 +101,6 @@ func CollectDiagnostics(ctx context.Context) *Diagnostics {
 	}
 	fail := func(what string, err error) {
 		d.Errors = append(d.Errors, fmt.Sprintf("%s: %s", what, err))
-	}
-
-	var st syscall.Statfs_t
-	if err := syscall.Statfs("/", &st); err != nil {
-		fail("statfs", err)
-	} else {
-		blockSize := uint64(st.Bsize) //nolint:gosec // statfs block size is never negative
-		d.DiskTotalBytes = st.Blocks * blockSize
-		d.DiskFreeBytes = st.Bavail * blockSize
 	}
 
 	if dirs, err := filepath.Glob(filepath.Join(sourceDirParent, sourceDirPattern)); err != nil {

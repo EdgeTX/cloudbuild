@@ -4,10 +4,9 @@ import { WarningOutlined } from "@ant-design/icons";
 import { Link } from "react-router-dom";
 import Layout from "@comps/Layout";
 import ServerErrors from "@comps/jobs/ServerErrors";
-import { count, Format, percent, seconds } from "@comps/metrics/format";
+import { count, Format, gigabytes, percent, seconds } from "@comps/metrics/format";
 import { Lines } from "@comps/metrics/Panel";
 import { quantile, REQUESTS, share } from "@comps/metrics/queries";
-import { DISK_WARNING, formatBytes, groupByHost, usedPercent } from "@comps/workers/hosts";
 import { useJobsData } from "@hooks/useJobsData";
 import { RANGES, useMetric } from "@hooks/useMetrics";
 import { useWorkersData } from "@hooks/useWorkersData";
@@ -71,14 +70,36 @@ function TrendTile({ title, query, counter, format }: Trend) {
   );
 }
 
+// Filesystems on real disks, as reported by Prometheus' node exporter. The boot
+// partitions are left out.
+const disks = (metric: string) => `node_filesystem_${metric}_bytes{fstype=~"ext4|xfs|btrfs|zfs"}`;
+const DISK_USED = `(${disks("size")} - ${disks("free")})`;
+const DISK_WARNING = 75; // percent
+
+// Free space of each disk, or nothing if the metrics don't contain it.
+function useDisks() {
+  const free = useMetric(disks("avail"), DAY);
+  const used = useMetric(`100 * ${DISK_USED} / (${DISK_USED} + ${disks("avail")})`, DAY);
+  if (free.error || used.error) return [];
+
+  const found = new Map<string, { name: string; free: number; used: number }>();
+  const key = (labels: Record<string, string>) => `${labels.instance} ${labels.device}`;
+  // A disk can be mounted several times. The shortest path is the main one.
+  const byPath = (free.data ?? []).toSorted((a, b) => a.labels.mountpoint.length - b.labels.mountpoint.length);
+  for (const { labels, value } of byPath) {
+    const usage = used.data?.find((other) => key(other.labels) === key(labels));
+    if (usage && !found.has(key(labels))) {
+      found.set(key(labels), { name: `${labels.instance}: ${labels.mountpoint}`, free: value, used: usage.value });
+    }
+  }
+  return [...found.values()];
+}
+
 function Now() {
   const workers = useWorkersData().data;
   const building = useJobsData("building", 0, 10, {}).data?.total_rows;
   const waiting = useJobsData("queued", 0, 10, {}).data?.total_rows;
-  // the one with the least space
-  const [disk] = groupByHost(workers ?? [])
-    .flatMap(({ name, disk }) => disk ? [{ name, ...disk }] : [])
-    .sort((a, b) => a.free / a.total - b.free / b.total);
+  const disks = useDisks();
 
   const tiles = [
     <Tile title={<Link to="/workers">Workers online</Link>} value={workers?.length ?? "–"}>
@@ -86,13 +107,13 @@ function Now() {
     </Tile>,
     <Tile title={<Link to="/jobs">Builds running</Link>} value={building ?? "–"} />,
     <Tile title={<Link to="/jobs">Builds waiting</Link>} value={waiting ?? "–"} />,
-    <Tile title={<Link to="/workers">Free disk space</Link>} value={disk ? formatBytes(disk.free) : "–"}>
-      {disk && (usedPercent(disk) >= DISK_WARNING
-        ? <Warning>{usedPercent(disk)}% used on {disk.name}</Warning>
-        : `${usedPercent(disk)}% used on ${disk.name}`)}
-    </Tile>,
+    ...disks.map(({ name, free, used }) => (
+      <Tile title={`Free on ${name}`} value={gigabytes(free)}>
+        {used >= DISK_WARNING ? <Warning>{percent(used)} used</Warning> : `${percent(used)} used`}
+      </Tile>
+    )),
   ];
-  return tiles.map((tile, i) => <Col key={i} xs={12} lg={6}>{tile}</Col>);
+  return tiles.map((tile, i) => <Col key={i} xs={12} md={8} xl={{ flex: "20%" }}>{tile}</Col>);
 }
 
 function Section({ children }: { children: ReactNode }) {

@@ -4,7 +4,7 @@ import { Job } from "@hooks/useJobsData";
 import { Worker, WorkerDiagnostics } from "@hooks/useWorkersData";
 import DateAgo from "@comps/DateAgo";
 import JobFlags from "@comps/jobs/JobFlags";
-import { formatBytes, splitName } from "./hosts";
+import { gigabytes } from "@comps/metrics/format";
 
 const { Text } = Typography;
 
@@ -49,7 +49,7 @@ function Diagnostics({ diag }: { diag: WorkerDiagnostics }) {
             label: "Own storage",
             children: (
               <Space size={4} wrap>
-                {formatBytes(diag.podman_storage_bytes + diag.tmp_bytes)}
+                {gigabytes(diag.podman_storage_bytes + diag.tmp_bytes)}
                 <Text type="secondary">with {diag.podman_images} build images</Text>
               </Space>
             ),
@@ -74,7 +74,7 @@ function WorkerCard({ worker, job }: Props) {
   return (
     <Card
       size="small"
-      title={splitName(worker)[0]}
+      title={worker.hostname}
       extra={<Badge status={job ? "processing" : "default"} text={job ? "Building" : "Idle"} />}
       style={{ height: "100%" }}
     >
