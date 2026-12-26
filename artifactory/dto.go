@@ -14,7 +14,7 @@ const (
 	OutcomeNew     RequestOutcome = "new"     // has to be built
 	OutcomePending RequestOutcome = "pending" // somebody else is waiting for it, too
 	OutcomeRetry   RequestOutcome = "retry"   // failed before, is built again
-	OutcomeFailed  RequestOutcome = "failed"  // failed too often to try again
+	OutcomeFailed  RequestOutcome = "failed"  // failed before, is not built again
 )
 
 func outcomeOfExisting(job *BuildJobModel) RequestOutcome {
@@ -32,8 +32,12 @@ type BuildJobDto struct {
 	// Outcome is only set in the answer to a request.
 	Outcome RequestOutcome `json:"-"`
 
-	ID             string               `json:"id"`
-	Status         BuildStatus          `json:"status"`
+	ID     string      `json:"id"`
+	Status BuildStatus `json:"status"`
+	// Why the build failed: for programs, and as an English text for users.
+	ErrorType BuildErrorType `json:"error_type,omitempty"`
+	Error     string         `json:"error,omitempty"`
+
 	BuildAttempts  int64                `json:"build_attempts"`
 	CommitHash     string               `json:"commit_hash"`
 	CommitRef      string               `json:"release"`

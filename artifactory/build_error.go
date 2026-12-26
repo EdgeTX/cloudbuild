@@ -54,3 +54,39 @@ func ClassifyBuildError(duration time.Duration, buildLog string) BuildErrorType 
 	}
 	return ErrorOther
 }
+
+// permanent errors happen again with every attempt.
+func (reason BuildErrorType) permanent() bool {
+	return reason == ErrorTooBig || reason == ErrorCompile || reason == ErrorLink
+}
+
+// Message explains the error to the user.
+func (reason BuildErrorType) Message() string {
+	switch reason {
+	case ErrorTooBig:
+		return "The firmware is too big for this radio. Try fewer options or another language."
+	case ErrorCompile, ErrorLink:
+		return "This release can't be built for this radio with these options. Try other options or another release."
+	case ErrorTimeout:
+		return "The build took too long. Try again later."
+	case ErrorSource, ErrorDownload, ErrorDisk, ErrorMemory, ErrorStorage, ErrorInternal:
+		return "The build failed because of a problem on the server. Try again later."
+	case ErrorOther:
+	}
+	return "The build failed. Try again later."
+}
+
+// lastBuildError finds out why a job failed that has no ErrorType yet, because
+// that was before errors were stored.
+func lastBuildError(job *BuildJobModel, logs []AuditLogModel) BuildErrorType {
+	var last *AuditLogModel
+	for i := range logs {
+		if logs[i].To == BuildError && (last == nil || logs[i].CreatedAt.After(last.CreatedAt)) {
+			last = &logs[i]
+		}
+	}
+	if last == nil {
+		return ErrorOther
+	}
+	return ClassifyBuildError(job.BuildEndedAt.Sub(job.BuildStartedAt), last.StdOut)
+}

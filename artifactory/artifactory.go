@@ -129,6 +129,19 @@ func (artifactory *Artifactory) GetLogs(jobID string) (*[]AuditLogDto, error) {
 	return &auditLogs, nil
 }
 
+// addErrorType is for jobs that failed before errors were stored.
+func (artifactory *Artifactory) addErrorType(job *BuildJobModel) error {
+	if job.ErrorType != "" {
+		return nil
+	}
+	logs, err := artifactory.BuildJobsRepository.GetLogs(job.ID)
+	if err != nil {
+		return fmt.Errorf("failed to read build logs: %w", err)
+	}
+	job.ErrorType = lastBuildError(job, *logs)
+	return artifactory.BuildJobsRepository.SetErrorType(job.ID, job.ErrorType)
+}
+
 func (artifactory *Artifactory) restartFailedJob(requesterIP string, job *BuildJobModel) error {
 	job.AuditLogs = append(job.AuditLogs, AuditLogModel{
 		RequestIP: requesterIP,
@@ -136,6 +149,10 @@ func (artifactory *Artifactory) restartFailedJob(requesterIP string, job *BuildJ
 		To:        WaitingForBuild,
 	})
 	job.Status = WaitingForBuild
+	job.ErrorType = ""
+	if job.BuildAttempts >= MaxBuildAttempts {
+		job.BuildAttempts = 0
+	}
 
 	if err := artifactory.BuildJobsRepository.Save(job); err != nil {
 		return err
@@ -159,6 +176,22 @@ func (artifactory *Artifactory) CreateBuildJob(
 	return dto, nil
 }
 
+// requestExisting builds a failed job again if that may help.
+func (artifactory *Artifactory) requestExisting(
+	requesterIP string, job *BuildJobModel,
+) (RequestOutcome, error) {
+	if job.Status != BuildError {
+		return outcomeOfExisting(job), nil
+	}
+	if err := artifactory.addErrorType(job); err != nil {
+		return "", err
+	}
+	if !job.canRetry() {
+		return outcomeOfExisting(job), nil
+	}
+	return OutcomeRetry, artifactory.restartFailedJob(requesterIP, job)
+}
+
 func (artifactory *Artifactory) findOrCreateJob(
 	requesterIP string, request *BuildRequest,
 ) (*BuildJobModel, RequestOutcome, error) {
@@ -168,11 +201,8 @@ func (artifactory *Artifactory) findOrCreateJob(
 	}
 
 	if job != nil {
-		// restart failed build until MaxBuildAttemps
-		if job.Status == BuildError && job.BuildAttempts < MaxBuildAttempts {
-			return job, OutcomeRetry, artifactory.restartFailedJob(requesterIP, job)
-		}
-		return job, outcomeOfExisting(job), nil
+		outcome, err := artifactory.requestExisting(requesterIP, job)
+		return job, outcome, err
 	}
 
 	buildFlags, err := request.GetBuildFlags()

@@ -112,6 +112,40 @@ curl -X POST -H "Content-Type: application/json" -d @body.json \
 }
 ```
 
+## Failed Builds
+
+If a build failed, `/api/jobs` and `/api/status` still answer with a job. Its
+`status` is `BUILD_ERROR`, and it says why:
+
+``` json
+{
+  "status": "BUILD_ERROR",
+  "error_type": "too_big",
+  "error": "The firmware is too big for this radio. Try fewer options or another language."
+}
+```
+
+- `error` is an English text for users.
+- `error_type` is meant for programs, for instance to show a translated text. It
+  is missing for some builds that failed before it was introduced.
+
+| `error_type` | Meaning | Built again on request |
+|---|---|---|
+| `too_big` | the firmware doesn't fit into the radio's flash memory | no |
+| `compile_error`, `link_error` | the release can't be built for this target with these flags | no |
+| `timeout` | the build took too long | yes |
+| `source_missing`, `download`, `disk_full`, `out_of_memory`, `storage`, `internal` | a problem on the server | yes |
+| `other` | unknown | yes |
+
+More types may be added. Clients should show `error` for those they don't know.
+
+"Built again on request" means that a new request to `/api/jobs` starts the build
+again, up to 3 times in a row. After that, it is possible again an hour after the
+last attempt. Requests to `/api/status` never start a build.
+
+Administrators can delete a job with `DELETE /api/job/<id>`, so that the next
+request builds it from scratch, for instance after correcting `targets.json`.
+
 ## Error Format
 
 All requests will return a JSON formated reply on errors.

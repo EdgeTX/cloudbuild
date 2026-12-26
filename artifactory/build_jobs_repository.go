@@ -27,7 +27,8 @@ type BuildJobsRepository interface {
 	Save(model *BuildJobModel) error
 	ReservePendingBuild(worker string) (*BuildJobModel, error)
 	ReleaseBuilds(worker string) error
-	FinishBuild(id uuid.UUID, leaseID, buildLog string, artifact *ArtifactModel) error
+	FinishBuild(id uuid.UUID, leaseID, buildLog string, artifact *ArtifactModel, reason BuildErrorType) error
+	SetErrorType(id uuid.UUID, reason BuildErrorType) error
 	TimeoutBuilds(timeout time.Duration) (int64, error)
 	UpdateMetrics(queued, building, failed prometheus.Gauge)
 	ListExpired(policy *RetentionPolicy, now time.Time) ([]BuildJobModel, error)
@@ -171,9 +172,10 @@ func (repository *BuildJobsDBRepository) Create(model BuildJobModel) (*BuildJobM
 }
 
 // attemptEnded is what changes in a job when an attempt to build it ends. The
-// lease is removed, so that a late result is refused.
-func attemptEnded(status BuildStatus) map[string]any {
-	return map[string]any{"status": status, "lease_id": "", endedColumn: time.Now()}
+// lease is removed, so that a late result is refused. The reason is empty if the
+// build was successful.
+func attemptEnded(status BuildStatus, reason BuildErrorType) map[string]any {
+	return map[string]any{"status": status, "error_type": reason, "lease_id": "", endedColumn: time.Now()}
 }
 
 // TimeoutBuilds gives up on jobs whose worker hasn't reported a result in time.
@@ -181,7 +183,7 @@ func attemptEnded(status BuildStatus) map[string]any {
 func (repository *BuildJobsDBRepository) TimeoutBuilds(timeout time.Duration) (int64, error) {
 	res := repository.db.Model(&BuildJobModel{}).
 		Where("status = ? AND build_started_at < ?", BuildInProgress, time.Now().Add(-timeout)).
-		Updates(attemptEnded(BuildError))
+		Updates(attemptEnded(BuildError, ErrorInternal))
 	return res.RowsAffected, res.Error
 }
 
@@ -238,7 +240,7 @@ func (repository *BuildJobsDBRepository) ReleaseBuilds(worker string) error {
 			Session(&gorm.Session{})
 		err := held.Model(&BuildJobModel{}).
 			Where("build_attempts >= ?", MaxBuildAttempts).
-			Updates(attemptEnded(BuildError)).Error
+			Updates(attemptEnded(BuildError, ErrorInternal)).Error
 		if err != nil {
 			return err
 		}
@@ -247,9 +249,17 @@ func (repository *BuildJobsDBRepository) ReleaseBuilds(worker string) error {
 	})
 }
 
-// FinishBuild ends an attempt, successfully if there is an artifact.
+// SetErrorType adds the reason to a failed job, unless it was started again.
+func (repository *BuildJobsDBRepository) SetErrorType(id uuid.UUID, reason BuildErrorType) error {
+	return repository.db.Model(&BuildJobModel{}).
+		Where("id = ? AND status = ?", id, BuildError).
+		UpdateColumn("error_type", reason).Error
+}
+
+// FinishBuild ends an attempt, successfully if there is an artifact, and
+// otherwise for the given reason.
 func (repository *BuildJobsDBRepository) FinishBuild(
-	id uuid.UUID, leaseID, buildLog string, artifact *ArtifactModel,
+	id uuid.UUID, leaseID, buildLog string, artifact *ArtifactModel, reason BuildErrorType,
 ) error {
 	status := BuildError
 	if artifact != nil {
@@ -258,7 +268,7 @@ func (repository *BuildJobsDBRepository) FinishBuild(
 	return repository.db.Transaction(func(tx *gorm.DB) error {
 		res := tx.Model(&BuildJobModel{}).
 			Where("id = ? AND lease_id = ? AND status = ?", id, leaseID, BuildInProgress).
-			Updates(attemptEnded(status))
+			Updates(attemptEnded(status, reason))
 		if res.Error != nil {
 			return res.Error
 		}

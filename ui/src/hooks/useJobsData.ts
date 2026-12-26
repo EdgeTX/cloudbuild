@@ -27,6 +27,8 @@ interface Flag {
 interface Job {
   id: string;
   status: JobStatus;
+  error_type?: string;
+  error?: string;
   build_attempts: number;
   commit_hash: string;
   release: string;

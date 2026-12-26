@@ -42,6 +42,11 @@ function JobDetail({ job }: Props) {
         <Descriptions.Item label="Release" children={job.release} />
         <Descriptions.Item label="Target" children={job.target} />
         <Descriptions.Item label="Status" children={job.status} />
+        {job.error && (
+          <Descriptions.Item label="Error">
+            {job.error}{job.error_type && ` (${job.error_type})`}
+          </Descriptions.Item>
+        )}
         <Descriptions.Item label="Attempts" children={job.build_attempts} />
         <Descriptions.Item label="Flags">
           <JobFlags flags={job.flags ?? []} />
