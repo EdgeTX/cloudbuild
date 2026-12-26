@@ -4,7 +4,7 @@ import Layout from "@comps/Layout";
 import BarChart from "@comps/metrics/BarChart";
 import { count, Format, gigabytes, percent, seconds } from "@comps/metrics/format";
 import LineChart from "@comps/metrics/LineChart";
-import { Range, RANGES, useMetric, useMetricHistory } from "@hooks/useMetrics";
+import { Range, RANGES, useMetric, useMetricHistory, useMetricStart } from "@hooks/useMetrics";
 import "@comps/metrics/metrics.css";
 
 const MAX_BARS = 10;
@@ -13,7 +13,7 @@ interface TileDef {
   title: string;
   query: string;
   format: Format;
-  ranged?: boolean; // depends on the selected period
+  counter?: string; // where the numbers of the selected period come from
 }
 
 interface LineDef {
@@ -28,6 +28,7 @@ interface BarDef {
   unit: string;
   metric: string;
   label: string;
+  counter?: string; // shows since when we count, if the metric itself only appears later
   names?: (value: string) => string;
 }
 
@@ -35,19 +36,19 @@ const share = (part: string, all: string) =>
   `100 * (sum(increase(${part}[$range])) or vector(0)) / sum(increase(${all}[$range]))`;
 
 const TILES: TileDef[] = [
-  { title: "Downloads", query: "sum(increase(firmware_delivered_total[$range]))", format: count, ranged: true },
-  { title: "Requests", query: "sum(increase(build_request_total[$range]))", format: count, ranged: true },
+  { title: "Downloads", query: "sum(increase(firmware_delivered_total[$range]))", format: count, counter: "firmware_delivered_total" },
+  { title: "Requests", query: "sum(increase(build_request_total[$range]))", format: count, counter: "build_request_total" },
   {
     title: "Already built",
     query: share('build_request_total{outcome="ready"}', 'build_request_total{outcome!=""}'),
     format: percent,
-    ranged: true,
+    counter: 'build_request_total{outcome!=""}',
   },
   {
     title: "Failed builds",
     query: share('build_result_total{result!="success"}', "build_result_total"),
     format: percent,
-    ranged: true,
+    counter: "build_result_total",
   },
   { title: "Users in 30 days", query: 'max(build_request_sources{window="30d"})', format: count },
   { title: "Firmware stored", query: "max(firmware_bytes)", format: gigabytes },
@@ -151,6 +152,7 @@ const BARS: BarDef[] = [
     title: "Reasons for failed builds",
     unit: "Builds",
     metric: 'build_result_total{result!="success"}',
+    counter: "build_result_total",
     label: "result",
     names: names({
       too_big: "Too big for the radio",
@@ -171,12 +173,28 @@ const BARS: BarDef[] = [
     unit: "Requests",
     metric: "build_request_client_total",
     label: "client",
-    names: names({ buddy: "EdgeTX Buddy", browser: "Other websites", other: "Programs and scripts" }),
+    names: names({ buddy: "EdgeTX Buddy", companion: "EdgeTX Companion", browser: "Other websites", other: "Other programs" }),
+  },
+  {
+    title: "Operating systems",
+    unit: "Requests",
+    metric: "build_request_os_total",
+    label: "os",
+    names: names({
+      windows: "Windows",
+      macos: "macOS",
+      linux: "Linux",
+      android: "Android",
+      ios: "iOS",
+      chromeos: "ChromeOS",
+      unknown: "Unknown",
+    }),
   },
   {
     title: "Rejected requests",
     unit: "Requests",
     metric: "build_request_rejected_total",
+    counter: "build_request_client_total",
     label: "reason",
     names: names({
       release: "Unknown release",
@@ -192,11 +210,19 @@ interface Props {
   range: Range;
 }
 
-function Tile({ title, query, format, ranged, range }: TileDef & Props) {
+// Like ", 7 days", or " since 25 Dec" if there is no older data.
+function Period({ counter, range }: { counter: string } & Props) {
+  const start = useMetricStart(counter, range);
+  if (!start) return `, ${range.label}`;
+  const time = range.seconds <= 86400 ? { hour: "2-digit", minute: "2-digit" } as const : {};
+  return ` since ${new Date(start * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", ...time })}`;
+}
+
+function Tile({ title, query, format, counter, range }: TileDef & Props) {
   const { data } = useMetric(query, range);
   return (
     <Card size="small">
-      <div className="metrics-muted">{ranged ? `${title}, ${range.label}` : title}</div>
+      <div className="metrics-muted">{title}{counter && <Period counter={counter} range={range} />}</div>
       <div className="metrics-value">{data?.length ? format(data[0].value) : "–"}</div>
     </Card>
   );
@@ -204,7 +230,7 @@ function Tile({ title, query, format, ranged, range }: TileDef & Props) {
 
 interface PanelProps {
   title: string;
-  sub: string;
+  sub: ReactNode;
   legend?: string[];
   error: Error | null;
   loading: boolean;
@@ -256,7 +282,7 @@ function Lines({ title, sub, lines, format, range }: LineDef & Props) {
   );
 }
 
-function Bars({ title, unit, metric, label, names, range }: BarDef & Props) {
+function Bars({ title, unit, metric, label, counter = metric, names, range }: BarDef & Props) {
   const { data, error, isLoading } = useMetric(`sum(increase(${metric}[$range])) by (${label})`, range);
   const all = (data ?? [])
     .map(({ labels, value }) => ({ name: labels[label] ?? "Unknown", value: Math.round(value) }))
@@ -266,7 +292,13 @@ function Bars({ title, unit, metric, label, names, range }: BarDef & Props) {
   return (
     <Panel
       title={title}
-      sub={`${unit.toLowerCase()}, ${range.label}${all.length > MAX_BARS ? `, top ${MAX_BARS} of ${all.length}` : ""}`}
+      sub={
+        <>
+          {unit.toLowerCase()}
+          <Period counter={counter} range={range} />
+          {all.length > MAX_BARS && `, top ${MAX_BARS} of ${all.length}`}
+        </>
+      }
       error={error}
       loading={isLoading}
       empty={bars.length === 0}

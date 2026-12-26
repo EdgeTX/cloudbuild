@@ -51,10 +51,31 @@ func TestRequestClient(t *testing.T) {
 		{"buddy", map[string]string{"Referer": "https://buddy.edgetx.org/assets/worker.js"}},
 		{"browser", map[string]string{"User-Agent": browser}},
 		{"browser", map[string]string{"Origin": "https://buddy.edgetx.org.example.com", "User-Agent": browser}},
+		{"companion", map[string]string{"User-Agent": "Mozilla/5.0"}},
+		{"companion", map[string]string{"User-Agent": "EdgeTX-Companion/3.0.0"}},
 		{"other", map[string]string{"User-Agent": "curl/8.14.1"}},
 		{"other", map[string]string{"Referer": "://"}},
 	} {
 		assert.Equal(t, test.want, requestClient(requestContext(test.headers)), test.headers)
+	}
+}
+
+func TestRequestOS(t *testing.T) {
+	for agent, want := range map[string]string{
+		"Mozilla/5.0 (Windows NT 10.0; Win64; x64) Example/1.0":              "windows",
+		"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Example/1.0":        "macos",
+		"Mozilla/5.0 (X11; Linux x86_64) Example/1.0":                        "linux",
+		"Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:146.0) Example/1.0":      "linux",
+		"Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) Example/1.0":               "chromeos",
+		"Mozilla/5.0 (Linux; Android 10; K) Example/1.0":                     "android",
+		"Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) Example/1.0": "ios",
+		"EdgeTX-Companion/3.0.0 (Windows)":                                   "windows",
+		"EdgeTX-Companion/3.0.0 (macOS)":                                     "macos",
+		"EdgeTX-Companion/3.0.0 (Linux)":                                     "linux",
+		"Mozilla/5.0":                                                        unknown,
+		"":                                                                   unknown,
+	} {
+		assert.Equal(t, want, requestOS(requestContext(map[string]string{"User-Agent": agent})), agent)
 	}
 }
 

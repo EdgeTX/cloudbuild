@@ -75,6 +75,24 @@ function useMetric(query: string, range: Range) {
   });
 }
 
+// Start of the data in seconds, if it doesn't cover the selected period.
+// Prometheus doesn't know tfirst_over_time: there, this stays empty.
+function useMetricStart(metric: string, range: Range) {
+  const token = useToken();
+  const { data } = useQuery<number | null, Error>({
+    queryKey: ["metricStart", { token, metric, range: range.seconds }],
+    refetchInterval: REFRESH_INTERVAL,
+    retry: false,
+    queryFn: async () => {
+      const covered = await ask(token, "query", { query: fill(`count(${metric} offset $range)`, range) });
+      if (covered.length > 0) return null;
+      const [first] = await ask(token, "query", { query: fill(`min(tfirst_over_time(${metric}[$range]))`, range) });
+      return first?.value && isNumber(first.value) ? +first.value[1] : null;
+    },
+  });
+  return data ?? undefined;
+}
+
 interface History {
   times: number[];
   series: Points[]; // one for each query
@@ -105,4 +123,4 @@ function useMetricHistory(queries: string[], range: Range) {
 }
 
 export type { History, Points, Range, Sample };
-export { RANGES, useMetric, useMetricHistory };
+export { RANGES, useMetric, useMetricHistory, useMetricStart };
