@@ -172,6 +172,8 @@ func requestClient(c *gin.Context) string {
 		}
 	}
 	switch agent := c.Request.UserAgent(); {
+	case strings.HasPrefix(agent, "EdgeTX-Buddy/"): // the desktop app
+		return "buddy_app"
 	// Companion doesn't set a name yet, and this is what Qt sends then.
 	// Browsers always add details.
 	case agent == "Mozilla/5.0", strings.HasPrefix(agent, "EdgeTX-Companion/"):
