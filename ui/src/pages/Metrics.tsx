@@ -152,7 +152,13 @@ const BARS: BarDef[] = [
     unit: "Requests",
     metric: "build_request_client_total",
     label: "client",
-    names: names({ buddy: "EdgeTX Buddy", companion: "EdgeTX Companion", browser: "Other websites", other: "Other programs" }),
+    names: names({
+      buddy: "Buddy on the web",
+      buddy_app: "Buddy app",
+      companion: "Companion",
+      browser: "Other websites",
+      other: "Other programs",
+    }),
   },
   {
     title: "Operating systems",

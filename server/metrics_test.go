@@ -49,6 +49,7 @@ func TestRequestClient(t *testing.T) {
 	}{
 		{"buddy", map[string]string{"Origin": "https://buddy.edgetx.org", "User-Agent": browser}},
 		{"buddy", map[string]string{"Referer": "https://buddy.edgetx.org/assets/worker.js"}},
+		{"buddy_app", map[string]string{"User-Agent": "EdgeTX-Buddy/0.3.0 (Linux)"}},
 		{"browser", map[string]string{"User-Agent": browser}},
 		{"browser", map[string]string{"Origin": "https://buddy.edgetx.org.example.com", "User-Agent": browser}},
 		{"companion", map[string]string{"User-Agent": "Mozilla/5.0"}},
@@ -72,6 +73,7 @@ func TestRequestOS(t *testing.T) {
 		"EdgeTX-Companion/3.0.0 (Windows)":                                   "windows",
 		"EdgeTX-Companion/3.0.0 (macOS)":                                     "macos",
 		"EdgeTX-Companion/3.0.0 (Linux)":                                     "linux",
+		"EdgeTX-Buddy/0.3.0 (Linux)":                                         "linux",
 		"Mozilla/5.0":                                                        unknown,
 		"":                                                                   unknown,
 	} {
