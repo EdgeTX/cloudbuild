@@ -2,7 +2,6 @@ package artifactory
 
 import (
 	"github.com/edgetx/cloudbuild/database"
-	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
 
@@ -10,11 +9,8 @@ import (
 type durationSort struct{ desc bool }
 
 func (sort durationSort) Build(builder clause.Builder) {
-	duration := "(build_ended_at - build_started_at)"
-	if stmt, ok := builder.(*gorm.Statement); ok && stmt.Name() == "sqlite" {
-		// times are stored as text
-		duration = "(julianday(build_ended_at) - julianday(build_started_at))"
-	}
+	// times are stored as text
+	duration := "(julianday(build_ended_at) - julianday(build_started_at))"
 	if sort.desc {
 		duration += " DESC"
 	}

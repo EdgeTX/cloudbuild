@@ -1,10 +1,12 @@
 import Layout from "@comps/Layout";
-import { Col, Result, Row, Spin } from "antd";
+import { Col, Empty, Result, Row, Spin } from "antd";
+import { useJobsData } from "@hooks/useJobsData";
 import { useWorkersData } from "@hooks/useWorkersData";
 import WorkerCard from "@comps/workers/WorkerCard";
 
 function Workers() {
   const { isLoading, error, data } = useWorkersData();
+  const building = useJobsData("building", 0, 50, {}).data?.rows ?? [];
 
   if (isLoading) {
     return (
@@ -26,10 +28,11 @@ function Workers() {
 
   return (
     <Layout>
-      <Row justify={"start"} gutter={[8, 8]}>
+      {data?.length === 0 && <Empty description="No worker is online" />}
+      <Row gutter={[12, 12]}>
         {data?.map((worker) => (
-          <Col key={worker.id} span="24" md={{ span: 8 }}>
-            <WorkerCard worker={worker} />
+          <Col key={worker.id} xs={24} md={12} xxl={6}>
+            <WorkerCard worker={worker} job={building.find((job) => job.worker === worker.hostname)} />
           </Col>
         ))}
       </Row>

@@ -231,7 +231,9 @@ or VictoriaMetrics, and tell the API where this server is:
 EBUILD_METRICS_URL=http://localhost:8428
 ```
 
-Only admins can use the page, and only queries get through to the server.
+Only admins can use the page, and only queries get through to the server. The
+"Home" page also shows the free disk space if the server collects the metrics of
+Prometheus' [node exporter](https://github.com/prometheus/node_exporter).
 
 EdgeTX Buddy downloads the firmware as soon as it gets the link, so
 `firmware_delivered_total` is close to the number of downloads.

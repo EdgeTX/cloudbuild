@@ -65,6 +65,7 @@ func BuildJobDtoFromModel(model *BuildJobModel, prefixURL *url.URL) (*BuildJobDt
 	}, nil
 }
 
+// BuildJobsDtoFromInterface is for administrators.
 func BuildJobsDtoFromInterface(input interface{}, prefixURL *url.URL) (*[]BuildJobDto, error) {
 	jobs, ok := input.(*[]BuildJobModel)
 	if !ok {
@@ -77,6 +78,7 @@ func BuildJobsDtoFromInterface(input interface{}, prefixURL *url.URL) (*[]BuildJ
 		if err != nil {
 			return nil, err
 		}
+		j.Worker = (*jobs)[i].Worker
 		resJobs[i] = *j
 	}
 	return &resJobs, nil

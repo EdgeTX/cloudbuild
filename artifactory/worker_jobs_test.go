@@ -317,6 +317,37 @@ func TestListJobsByDuration(t *testing.T) {
 	}
 }
 
+func TestListServerErrors(t *testing.T) {
+	require.NoError(t, resetDB(testCfg.DatabaseDSN))
+	art := newArtifactory(testDB, nil)
+	jobs := map[string]string{}
+	for _, reason := range []artifactory.BuildErrorType{
+		artifactory.ErrorSource, artifactory.ErrorOther, artifactory.ErrorTooBig, artifactory.ErrorCompile, "",
+	} {
+		job := waitingJob(t)
+		jobs[job.ID.String()] = string(reason)
+		setColumns(t, job, map[string]any{
+			"status": artifactory.BuildError, "error_type": reason, "worker": "w0@host"})
+	}
+	setColumns(t, waitingJob(t), map[string]any{"error_type": nil, "status": artifactory.BuildError})
+	setColumns(t, waitingJob(t), map[string]any{"error_type": artifactory.ErrorSource})
+
+	page, err := art.ListJobs(&artifactory.JobQuery{Status: "server-error"})
+	require.NoError(t, err)
+	rows, ok := page.Rows.(*[]artifactory.BuildJobDto)
+	require.True(t, ok, "%T", page.Rows)
+	got := make([]string, 0, len(*rows))
+	for _, job := range *rows {
+		got = append(got, jobs[job.ID])
+		assert.Equal(t, "w0@host", job.Worker)
+	}
+	assert.ElementsMatch(t, []string{"source_missing", "other"}, got)
+
+	public, err := art.GetBuild(request)
+	require.NoError(t, err)
+	assert.Empty(t, public.Worker, "only for administrators")
+}
+
 // failBuild builds the waiting job, with an error in the log.
 func failBuild(t *testing.T, art *artifactory.Artifactory, buildLog string) {
 	t.Helper()

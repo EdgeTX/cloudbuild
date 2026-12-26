@@ -2,6 +2,7 @@ package artifactory
 
 import (
 	"regexp"
+	"slices"
 	"time"
 )
 
@@ -55,9 +56,11 @@ func ClassifyBuildError(duration time.Duration, buildLog string) BuildErrorType 
 	return ErrorOther
 }
 
-// permanent errors happen again with every attempt.
+// permanentErrors happen again with every attempt.
+var permanentErrors = []BuildErrorType{ErrorTooBig, ErrorCompile, ErrorLink}
+
 func (reason BuildErrorType) permanent() bool {
-	return reason == ErrorTooBig || reason == ErrorCompile || reason == ErrorLink
+	return slices.Contains(permanentErrors, reason)
 }
 
 // Message explains the error to the user.

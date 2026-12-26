@@ -38,6 +38,9 @@ type BuildJobDto struct {
 	ErrorType BuildErrorType `json:"error_type,omitempty"`
 	Error     string         `json:"error,omitempty"`
 
+	// Worker is only shown to administrators.
+	Worker string `json:"worker,omitempty"`
+
 	BuildAttempts  int64                `json:"build_attempts"`
 	CommitHash     string               `json:"commit_hash"`
 	CommitRef      string               `json:"release"`
