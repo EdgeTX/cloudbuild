@@ -11,6 +11,11 @@ interface LineDef {
 const share = (part: string, all: string, offset = "") =>
   `100 * (sum(increase(${part}[$range]${offset})) or vector(0)) / sum(increase(${all}[$range]${offset}))`;
 
+// Number of events per step. After a restart, a counter only appears with its first
+// event: until then, this is 0. build_wait_seconds_count is there from the start.
+const perStep = (counter: string) =>
+  `sum(increase(${counter}[$step])) or 0 * sum(last_over_time(build_wait_seconds_count[$step]))`;
+
 const quantile = (q: number, metric: string, period = "$step", offset = "") =>
   `histogram_quantile(${q}, sum(increase(${metric}[${period}]${offset})) by (le))`;
 
@@ -24,11 +29,11 @@ const REQUESTS: LineDef = {
   title: "Requests and downloads",
   sub: "per $step",
   lines: [
-    ["Requests", "sum(increase(build_request_total[$step]))"],
-    ["Downloads", "sum(increase(firmware_delivered_total[$step]))"],
+    ["Requests", perStep("build_request_total")],
+    ["Downloads", perStep("firmware_delivered_total")],
   ],
   format: count,
 };
 
 export type { LineDef };
-export { quantile, REQUESTS, share, waited };
+export { perStep, quantile, REQUESTS, share, waited };
