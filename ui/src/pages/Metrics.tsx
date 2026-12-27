@@ -4,7 +4,7 @@ import Layout from "@comps/Layout";
 import BarChart from "@comps/metrics/BarChart";
 import { count, Format, gigabytes, percent, seconds } from "@comps/metrics/format";
 import { Lines, Panel } from "@comps/metrics/Panel";
-import { LineDef, quantile, REQUESTS, share, waited } from "@comps/metrics/queries";
+import { LineDef, perStep, quantile, REQUESTS, share, waited } from "@comps/metrics/queries";
 import { ERROR_NAMES } from "@comps/jobs/errorNames";
 import { Range, RANGES, useMetric, useMetricStart } from "@hooks/useMetrics";
 import "@comps/metrics/metrics.css";
@@ -62,17 +62,17 @@ const LINES: LineDef[] = [
     title: "Builds",
     sub: "per $step",
     lines: [
-      ["Successful", 'sum(increase(build_result_total{result="success"}[$step]))'],
-      ["Failed", 'sum(increase(build_result_total{result!="success"}[$step]))'],
+      ["Successful", perStep('build_result_total{result="success"}')],
+      ["Failed", perStep('build_result_total{result!="success"}')],
     ],
     format: count,
   },
   {
     title: "Build time",
-    sub: "of successful builds",
+    sub: "of successful builds, per $smooth",
     lines: [
-      ["Median", quantile(0.5, "build_duration_seconds_bucket")],
-      ["Slowest 5%", quantile(0.95, "build_duration_seconds_bucket")],
+      ["Median", quantile(0.5, "build_duration_seconds_bucket", "$smooth")],
+      ["Slowest 5%", quantile(0.95, "build_duration_seconds_bucket", "$smooth")],
     ],
     format: seconds,
   },

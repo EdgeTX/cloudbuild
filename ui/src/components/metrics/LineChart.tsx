@@ -55,7 +55,8 @@ function LineChart({ title, names, history: { times, series }, format }: Props) 
     let path = "", open = false;
     for (const time of times) {
       const v = points.get(time);
-      if (v !== undefined) path += `${open ? "L" : "M"}${x(time).toFixed(1)},${y(v).toFixed(1)}`;
+      // h0 draws a dot, so that a value without neighbours is visible.
+      if (v !== undefined) path += open ? `L${x(time).toFixed(1)},${y(v).toFixed(1)}` : `M${x(time).toFixed(1)},${y(v).toFixed(1)}h0`;
       open = v !== undefined;
     }
     return path;

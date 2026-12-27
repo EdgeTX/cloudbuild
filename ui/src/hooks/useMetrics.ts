@@ -56,9 +56,17 @@ async function ask(token: string, path: string, params: Record<string, string>) 
 
 const useToken = () => (useContext(AuthContext) as AuthContextType).token;
 
-// $range and $step in a query stand for the selected period and its steps.
-const fill = (query: string, range: Range) =>
-  query.replaceAll("$range", `${range.seconds}s`).replaceAll("$step", `${range.step}s`);
+const SMOOTH = RANGES[1]; // 3 hours
+
+// $range and $step in a query stand for the selected period and its steps. $smooth
+// is a step of at least 3 hours, for values that need some builds.
+const smooth = (range: Range) => range.step < SMOOTH.step ? SMOOTH : range;
+const fill = (query: string, range: Range) => query
+  .replaceAll("$range", `${range.seconds}s`)
+  .replaceAll("$step", `${range.step}s`)
+  .replaceAll("$smooth", `${smooth(range).step}s`);
+const fillLabel = (label: string, range: Range) =>
+  label.replace("$step", range.stepLabel).replace("$smooth", smooth(range).stepLabel);
 
 // Current values, one for each combination of labels.
 function useMetric(query: string, range: Range) {
@@ -84,7 +92,8 @@ function useMetricStart(metric: string, range: Range) {
     refetchInterval: REFRESH_INTERVAL,
     retry: false,
     queryFn: async () => {
-      const covered = await ask(token, "query", { query: fill(`count(${metric} offset $range)`, range) });
+      // A day, as counters are missing for a while after a restart.
+      const covered = await ask(token, "query", { query: fill(`count(last_over_time(${metric}[1d] offset $range))`, range) });
       if (covered.length > 0) return null;
       const [first] = await ask(token, "query", { query: fill(`min(tfirst_over_time(${metric}[$range]))`, range) });
       return first?.value && isNumber(first.value) ? +first.value[1] : null;
@@ -123,4 +132,4 @@ function useMetricHistory(queries: string[], range: Range) {
 }
 
 export type { History, Points, Range, Sample };
-export { RANGES, useMetric, useMetricHistory, useMetricStart };
+export { fillLabel, RANGES, useMetric, useMetricHistory, useMetricStart };

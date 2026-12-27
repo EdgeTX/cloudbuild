@@ -1,6 +1,6 @@
 import { ReactNode } from "react";
 import { Alert, Card, Empty, Skeleton } from "antd";
-import { Range, useMetricHistory } from "@hooks/useMetrics";
+import { fillLabel, Range, useMetricHistory } from "@hooks/useMetrics";
 import LineChart from "./LineChart";
 import { LineDef } from "./queries";
 
@@ -47,7 +47,7 @@ function Lines({ title, sub, lines, format, range }: LineDef & { range: Range })
   return (
     <Panel
       title={title}
-      sub={sub.replace("$step", range.stepLabel)}
+      sub={fillLabel(sub, range)}
       legend={legend}
       error={error}
       loading={isLoading}
