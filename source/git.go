@@ -3,6 +3,7 @@ package source
 import (
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"path"
 
@@ -35,6 +36,8 @@ func DefaultGitExecutor(workingDir string) types.Executor {
 		cmd.Dir = workingDir
 		if len(args) > 0 && args[0] != "clone" {
 			cmd.Env = []string{
+				// For the user's settings, which may point to a mirror
+				"HOME=" + os.Getenv("HOME"),
 				fmt.Sprintf("GIT_WORK_TREE=%s", workingDir),
 				fmt.Sprintf("GIT_DIR=%s", path.Join(workingDir, ".git")),
 			}
