@@ -53,6 +53,11 @@ exit $rc
 // is on a disk image, because builds on a shared folder are much slower.
 // The microVM runs under a different (subordinate) user than the worker, so
 // even a breakout can't read the worker's configuration.
+// MicroVMDirSuffix is added to the name of the source folder for the folder
+// with the disk of the microVM. It is next to the source folder, so that the
+// worker's cleanup of stale builds finds both.
+const MicroVMDirSuffix = "-vm"
+
 type MicroVMBuilder struct {
 	*PodmanBuilder
 	memoryMiB int
@@ -192,9 +197,7 @@ func (builder *MicroVMBuilder) Build(
 		return nil, fmt.Errorf("failed to inspect build image: %w", err)
 	}
 
-	// Next to the source folder, so that it's also found by the worker's
-	// cleanup of stale builds.
-	vmDir := builder.workingDir + "-vm"
+	vmDir := builder.workingDir + MicroVMDirSuffix
 	if err := os.Mkdir(vmDir, 0o700); err != nil {
 		return nil, fmt.Errorf("failed to create microVM folder: %w", err)
 	}

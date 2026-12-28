@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/edgetx/cloudbuild/firmware"
 	log "github.com/sirupsen/logrus"
 )
 
@@ -92,6 +93,20 @@ func RunDiagnostics(ctx context.Context) {
 	}
 }
 
+// countSourceDirs counts the builds that have folders in parent. A build in a
+// microVM has two of them.
+func countSourceDirs(parent string) (int, error) {
+	dirs, err := filepath.Glob(filepath.Join(parent, sourceDirPattern))
+	if err != nil {
+		return 0, err
+	}
+	builds := map[string]struct{}{}
+	for _, dir := range dirs {
+		builds[strings.TrimSuffix(dir, firmware.MicroVMDirSuffix)] = struct{}{}
+	}
+	return len(builds), nil
+}
+
 // CollectDiagnostics measures the current resource usage of the worker.
 func CollectDiagnostics(ctx context.Context) *Diagnostics {
 	d := &Diagnostics{
@@ -103,10 +118,10 @@ func CollectDiagnostics(ctx context.Context) *Diagnostics {
 		d.Errors = append(d.Errors, fmt.Sprintf("%s: %s", what, err))
 	}
 
-	if dirs, err := filepath.Glob(filepath.Join(sourceDirParent, sourceDirPattern)); err != nil {
+	if count, err := countSourceDirs(sourceDirParent); err != nil {
 		fail("source dirs", err)
 	} else {
-		d.SourceDirs = len(dirs)
+		d.SourceDirs = count
 	}
 
 	graphRoot, err := podmanOutput(ctx, "info", "--format", "{{.Store.GraphRoot}}")
